@@ -58,7 +58,8 @@ const sfx = {
 // ---------- helpers ----------
 const tileSize = () => canvas.width / (g ? g.w : 12);
 const center = (x, y) => { const t = tileSize(); return [x * t + t / 2, y * t + t / 2]; };
-const sleep = (ms) => new Promise((r) => setTimeout(r, settings.motion ? Math.min(ms, 30) : ms));
+let speedFactor = 1; // click / Space during the enemy phase fast-forwards it
+const sleep = (ms) => new Promise((r) => setTimeout(r, settings.motion ? Math.min(ms, 30) : ms / speedFactor));
 function banner(text, ms = 1100) {
   const b = $('banner'); b.textContent = text; b.hidden = false;
   setTimeout(() => { b.hidden = true; }, settings.motion ? 350 : ms);
@@ -414,7 +415,7 @@ async function endTurn() {
     const ok = await confirmModal(`${apLeft.length} hero${apLeft.length > 1 ? 'es' : ''} still ${apLeft.length > 1 ? 'have' : 'has'} AP left. End the turn anyway?`);
     if (!ok) return;
   }
-  busy = true; refresh();
+  busy = true; speedFactor = 1; refresh();
   E.endPlayerTurn(g);
   if (g.over) { busy = false; showEnd(); refresh(); return; }
   banner('ENEMY TURN', 700);
@@ -450,7 +451,8 @@ function tileFromEvent(ev) {
 }
 canvas.addEventListener('pointermove', (ev) => { if (!g) return; hover = tileFromEvent(ev); cursor = hover || cursor; renderForecast(); });
 canvas.addEventListener('pointerdown', async (ev) => {
-  if (!g || busy || screen !== 'game') return;
+  if (busy) { speedFactor = 3.2; return; }
+  if (!g || screen !== 'game') return;
   audio();
   const tile = tileFromEvent(ev); if (!tile) return;
   hover = tile; cursor = tile;
@@ -480,6 +482,7 @@ async function clickTile(tile) {
   }
 }
 document.addEventListener('keydown', async (ev) => {
+  if (busy && ev.key === ' ') { speedFactor = 3.2; return; }
   if (ev.key === 'm' || ev.key === 'M') { toggleMute(); return; }
   if (!g || screen !== 'game') return;
   const k = ev.key;
