@@ -44,13 +44,13 @@ button.primary{background:linear-gradient(180deg,var(--gold),var(--gold2));color
 #banner{position:absolute;inset:auto 0 42% 0;text-align:center;font-size:2.2rem;font-weight:900;
   letter-spacing:.1em;color:#fff;text-shadow:0 0 24px rgba(255,150,50,.9),0 3px 8px #000;pointer-events:none}
 #overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.8rem;
-  background:rgba(6,8,20,.60);border-radius:16px;text-align:center;padding:1rem;z-index:5}
+  background:rgba(6,8,20,.60);border-radius:16px;text-align:center;padding:1rem;z-index:5;overflow-y:auto}
 #overlay[hidden]{display:none}
 #overlay h1{margin:0;font-size:2.6rem;letter-spacing:.12em;color:var(--gold);text-shadow:0 0 30px rgba(255,150,50,.8)}
-#overlay p{max-width:520px;color:var(--ink);line-height:1.55;margin:0}
+#overlay p{max-width:min(560px,100%);color:var(--ink);line-height:1.55;margin:0}
 #overlay .stars{font-size:2.4rem;color:var(--gold);letter-spacing:.2em}
-.missionGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.55rem;width:min(680px,94%)}
-.missionGrid button{text-align:left;padding:.7rem;line-height:1.35}
+.missionGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:.6rem;width:min(780px,100%)}
+.missionGrid button{text-align:left;padding:.85rem .9rem;line-height:1.45;font-size:.98rem}
 .missionGrid b{color:var(--gold)}
 .missionGrid .st{color:var(--gold);float:right}
 #modal{position:fixed;inset:0;background:rgba(4,6,16,.72);display:flex;align-items:center;justify-content:center;z-index:20;padding:1rem}
@@ -66,4 +66,13 @@ body.contrast{--bg:#000;--panel:#0a0a0a;--panel2:#161616;--ink:#fff;--muted:#e8e
   #log{height:110px}
   .brand{font-size:1rem} .hudBox{font-size:.85rem;padding:.3rem .5rem}
   #overlay h1{font-size:1.9rem}
+  /* F1: the menu is taller than the board on a phone. It flows below the
+     board in normal document order (page scrolls) instead of spilling
+     over the HUD and side panels. */
+  #overlay.menu{position:relative;inset:auto;margin-top:.55rem;overflow:visible;
+    justify-content:flex-start;padding:.9rem .8rem;background:rgba(10,14,34,.92);
+    border:1px solid var(--line)}
+  #overlay.menu h1{font-size:1.65rem;letter-spacing:.08em}
+  .missionGrid{grid-template-columns:1fr;width:100%}
+  .missionGrid button{font-size:.95rem;padding:.75rem .85rem}
 }

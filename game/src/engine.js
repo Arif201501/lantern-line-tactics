@@ -7,8 +7,8 @@
 export const CLASSES = {
   vanguard: { name: 'Vanguard', side: 'player', hp: 12, move: 4, range: 1, base: 85, dmg: 4, light: 2, shape: 'shield', blurb: 'Melee wall. Adjacent allies take 1 less damage.' },
   ranger:   { name: 'Ranger',   side: 'player', hp: 8,  move: 4, range: 5, base: 75, dmg: 3, light: 2, shape: 'triangle', blurb: 'Long shot, needs line of sight. -5 per tile past 3.' },
-  keeper:   { name: 'Lantern Keeper', side: 'player', hp: 9, move: 4, range: 3, base: 70, dmg: 2, light: 3, shape: 'flame', blurb: 'Widest light (radius 3). Heals an ally for 4.' },
-  shade:    { name: 'Shade',    side: 'player', hp: 7,  move: 5, range: 1, base: 80, dmg: 3, light: 2, shape: 'diamond', blurb: 'Can snuff her lantern: hidden in darkness, backstab 5.' },
+  keeper:   { name: 'Lantern Keeper', side: 'player', hp: 9, move: 4, range: 3, base: 70, dmg: 2, light: 3, shape: 'flame', blurb: 'Widest light (radius 3). Heals another ally for up to 4.' },
+  shade:    { name: 'Shade',    side: 'player', hp: 7,  move: 5, range: 1, base: 80, dmg: 3, light: 2, shape: 'diamond', blurb: 'Can snuff her lantern: hidden in darkness, backstab 6 (5 + 1 darkness).' },
   brute:    { name: 'Brute',    side: 'enemy',  hp: 11, move: 4, range: 1, base: 80, dmg: 4, light: 2, shape: 'square', blurb: 'Enemy melee. Presses your Keeper.' },
   slinger:  { name: 'Slinger',  side: 'enemy',  hp: 7,  move: 4, range: 5, base: 70, dmg: 3, light: 2, shape: 'pentagon', blurb: 'Enemy ranged. Loves cover and overwatch.' },
   eshade:   { name: 'Night Shade', side: 'enemy', hp: 7, move: 5, range: 1, base: 75, dmg: 3, light: 2, shape: 'diamond', blurb: 'Stalks in darkness. Always telegraphs before it strikes.' },
@@ -19,9 +19,9 @@ export const CLASSES = {
 // T lantern tower (walkable, capture it)  E exit zone (walkable)
 export const MISSIONS = [
   {
-    id: 1, name: 'First Light', par: 5, objective: 'capture', towersNeeded: 1,
+    id: 1, name: 'First Light', par: 5, turnLimit: 11, objective: 'capture', towersNeeded: 1,
     brief: 'Darkness hides. Light reveals. Take the tower.',
-    teach: ['Click a hero, then a highlighted tile to move.', 'Enemies in your light are easier to hit (+10). In darkness: -25.', 'Stand on or beside the tower and press Capture.'],
+    teach: ['Click a hero, then a highlighted tile to move.', 'Enemies in your light are easier to hit (+10). A snuffed Shade in darkness cannot be shot at all; melee against her is -25.', 'Stand on or beside the tower and press Capture. Win by the turn limit in the HUD.'],
     map: [
       '..........',
       '.##....##.',
@@ -36,9 +36,9 @@ export const MISSIONS = [
     enemies: [['brute', 7, 2, 8], ['slinger', 8, 5, 6]],
   },
   {
-    id: 2, name: 'Two Towers', par: 8, objective: 'capture', towersNeeded: 2,
+    id: 2, name: 'Two Towers', par: 8, turnLimit: 14, objective: 'capture', towersNeeded: 2,
     brief: 'Light both towers. Overwatch guards the crossings.',
-    teach: ['Overwatch: fire on enemies that move 2+ tiles in your light (-15 to hit).'],
+    teach: ['Overwatch: fire the moment an enemy has moved 2+ tiles this turn and steps through your light (-15 to hit). Splitting the move 1+1 does not dodge it.'],
     map: [
       '............',
       '.##..T..##..',
@@ -51,12 +51,12 @@ export const MISSIONS = [
       '............',
     ],
     players: [['vanguard', 1, 7], ['ranger', 1, 4], ['shade', 2, 8]],
-    enemies: [['brute', 6, 3], ['slinger', 9, 4], ['brute', 6, 5]],
+    enemies: [['brute', 6, 3, 9], ['slinger', 9, 4, 6], ['brute', 7, 5, 9]],
   },
   {
-    id: 3, name: 'Hold the Line', par: 5, objective: 'hold', holdTurns: 5,
+    id: 3, name: 'Hold the Line', par: 5, turnLimit: 5, objective: 'hold', holdTurns: 5,
     brief: 'Keep the tower lit for 5 turns. Waves are coming.',
-    teach: ['The Keeper heals for 4 (2-turn cooldown). Hunker doubles cover.'],
+    teach: ['The Keeper heals another ally for up to 4 (2-turn cooldown). Hunker doubles cover — it needs cover beside you.'],
     map: [
       '............',
       '...##....##.',
@@ -69,12 +69,12 @@ export const MISSIONS = [
       '............',
     ],
     players: [['vanguard', 4, 5], ['ranger', 6, 5], ['keeper', 5, 6]],
-    enemies: [['brute', 1, 1, 9], ['slinger', 10, 2, 6]],
-    waves: { 2: [['brute', 10, 7, 9], ['slinger', 1, 6]], 4: [['slinger', 5, 0, 6], ['eshade', 11, 4]] },
+    enemies: [['brute', 1, 1, 8], ['slinger', 10, 2, 5]],
+    waves: { 2: [['brute', 10, 7, 6], ['slinger', 1, 6, 5]], 4: [['slinger', 5, 0, 5], ['eshade', 11, 4, 6]] },
     towerOwner: 'player',
   },
   {
-    id: 4, name: 'Dark Crossing', par: 8, objective: 'evac', evacNeeded: 3,
+    id: 4, name: 'Dark Crossing', par: 8, turnLimit: 14, objective: 'evac', evacNeeded: 3,
     brief: 'Get 3 heroes to the exit. The Shade walks unseen.',
     teach: ['Snuff the Shade lantern (L) and stay dark: ranged enemies cannot target her.'],
     map: [
@@ -88,11 +88,12 @@ export const MISSIONS = [
       '..##...##.EE',
       '............',
     ],
-    players: [['vanguard', 1, 4], ['ranger', 1, 6], ['keeper', 2, 7], ['shade', 1, 2]],
-    enemies: [['slinger', 6, 2, 6], ['brute', 7, 5, 9], ['slinger', 9, 6, 6], ['eshade', 8, 3, 6]],
+    players: [['vanguard', 1, 4], ['ranger', 1, 6], ['keeper', 2, 8], ['shade', 1, 2]],
+    enemies: [['slinger', 7, 2, 7], ['brute', 8, 5, 10], ['slinger', 9, 6, 7], ['eshade', 9, 4, 7]],
+    overwatchStart: ['slinger'],
   },
   {
-    id: 5, name: 'The Snuffed Bell', par: 9, objective: 'bell',
+    id: 5, name: 'The Snuffed Bell', par: 9, turnLimit: 15, objective: 'bell',
     brief: 'Light the bell tower and clear the dark. They snuff it every 3 turns.',
     teach: ['While any enemy lives, the tower is snuffed on turn 3, 6, 9...'],
     map: [
@@ -107,10 +108,10 @@ export const MISSIONS = [
       '............',
     ],
     players: [['vanguard', 1, 7], ['ranger', 1, 4], ['keeper', 2, 8], ['shade', 1, 1]],
-    enemies: [['brute', 8, 3], ['slinger', 10, 4], ['brute', 8, 5], ['eshade', 10, 7]],
+    enemies: [['brute', 8, 3], ['slinger', 10, 4], ['brute', 8, 5], ['eshade', 10, 6]],
   },
   {
-    id: 6, name: 'Lantern Line', par: 10, objective: 'finale',
+    id: 6, name: 'Lantern Line', par: 10, turnLimit: 20, objective: 'finale',
     brief: 'Take the centre tower. End both Night Shades.',
     teach: ['Everything at once: light, cover, stealth, overwatch.'],
     map: [
@@ -124,8 +125,8 @@ export const MISSIONS = [
       '.##..LL..##.',
       '............',
     ],
-    players: [['vanguard', 1, 7], ['ranger', 1, 4], ['keeper', 2, 8], ['shade', 1, 1]],
-    enemies: [['brute', 7, 2, 9], ['slinger', 10, 4, 6], ['brute', 7, 6, 9], ['eshade', 10, 1, 6], ['eshade', 10, 7, 6]],
+    players: [['vanguard', 1, 8], ['ranger', 1, 4], ['keeper', 2, 8], ['shade', 1, 0]],
+    enemies: [['brute', 7, 2, 8], ['slinger', 10, 4, 5], ['brute', 7, 6, 8], ['eshade', 8, 1, 5], ['eshade', 8, 7, 5]],
   },
 ];
 
@@ -150,8 +151,9 @@ export function newGame(missionId, seed = 20261214) {
     return {
       id: uid++, cls, side: c.side, x, y, hp: hp ?? c.hp, maxHp: hp ?? c.hp,
       ap: 2, lantern: cls !== 'shade' && cls !== 'eshade',
-      overwatch: false, hunkered: false, telegraph: false, cooldown: 0,
+      overwatch: !!(m.overwatchStart && m.overwatchStart.includes(cls)), hunkered: false, telegraph: false, cooldown: 0,
       alive: true, evacuated: false, movedTiles: 0, undo: null, acted: false,
+      snuffLocked: false, // revealed by a strike: cannot re-snuff until next own turn (F4)
     };
   };
   return {
@@ -160,6 +162,7 @@ export function newGame(missionId, seed = 20261214) {
     turn: 1, phase: 'player', over: null, evacuated: 0,
     rng: makeRng(seed + missionId * 7919), seed,
     log: [`${m.name} — ${m.brief}`], kills: 0, fallen: 0,
+    pendingWaves: [], towerLost: false,
   };
 }
 
@@ -233,6 +236,14 @@ export function coverInfo(g, atk, def) {
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
+// Vanguard shield: an adjacent allied Vanguard absorbs 1 damage (min 1).
+// Part of the forecast, so the panel, the lethal marker and the roll agree.
+export function shieldedBy(g, def) {
+  return g.units.some((u) => u.alive && !u.evacuated && u.side === def.side
+    && u.cls === 'vanguard' && u !== def && dist(u, def) === 1);
+}
+const afterShield = (dmg, shielded) => (shielded && dmg > 1 ? dmg - 1 : dmg);
+
 // The open forecast. Every modifier is a named line; the roll uses this sum.
 export function forecast(g, atk, def, opts = {}) {
   const lit = opts.lit || lightMap(g);
@@ -242,10 +253,13 @@ export function forecast(g, atk, def, opts = {}) {
   let crit = 10;
   const fromDark = !isLit(lit, g, atk.x, atk.y);
   const backstab = isShade(atk) && fromDark;
-  let dmg = backstab ? 5 : c.dmg;
-  if (d > c.range) return { ok: false, reason: 'Out of range', lines, hit: 0, crit, dmg, dist: d };
-  if (d > 1 && !hasLoS(g, atk.x, atk.y, def.x, def.y)) return { ok: false, reason: 'No line of sight', lines, hit: 0, crit, dmg, dist: d };
-  if (d > 1 && isHidden(g, lit, def)) return { ok: false, reason: 'Hidden in darkness', lines, hit: 0, crit, dmg, dist: d };
+  let rawDmg = backstab ? 5 : c.dmg; // +1 from darkness below = backstab 6 total
+  const shielded = shieldedBy(g, def);
+  const dmgOf = () => afterShield(rawDmg, shielded);
+  const critDmgOf = () => afterShield(Math.ceil(rawDmg * 1.5), shielded);
+  if (d > c.range) return { ok: false, reason: 'Out of range', lines, hit: 0, crit, dmg: dmgOf(), critDmg: critDmgOf(), shielded, dist: d };
+  if (d > 1 && !hasLoS(g, atk.x, atk.y, def.x, def.y)) return { ok: false, reason: 'No line of sight', lines, hit: 0, crit, dmg: dmgOf(), critDmg: critDmgOf(), shielded, dist: d };
+  if (d > 1 && isHidden(g, lit, def)) return { ok: false, reason: 'Hidden in darkness', lines, hit: 0, crit, dmg: dmgOf(), critDmg: critDmgOf(), shielded, dist: d };
   if (isLit(lit, g, def.x, def.y)) lines.push({ label: 'Target in light', val: 10 });
   else lines.push({ label: 'Target in darkness', val: -25 });
   const cov = coverInfo(g, atk, def);
@@ -257,15 +271,18 @@ export function forecast(g, atk, def, opts = {}) {
     lines.push({ label: 'Flanked (cover bypassed)', val: 0, crit: 25 });
   }
   if (c.range > 1 && d > 3) lines.push({ label: `Long range (${d} tiles)`, val: -5 * (d - 3) });
-  if (fromDark && !isLit(lit, g, atk.x, atk.y)) {
+  if (fromDark) {
     lines.push({ label: 'Strike from darkness', val: 15 });
-    dmg += 1;
+    rawDmg += 1;
   }
   if (opts.overwatch) lines.push({ label: 'Overwatch reaction', val: -15 });
   const raw = lines.reduce((s, l) => s + l.val, 0);
   const hit = clamp(raw, 5, 95);
   if (hit !== raw) lines.push({ label: 'Clamped 5-95', val: hit - raw });
-  return { ok: true, lines, hit, crit, dmg, dist: d, backstab, fromDark, flanked: cov.flanked, cover: cov.cover };
+  return {
+    ok: true, lines, hit, crit, dmg: dmgOf(), critDmg: critDmgOf(), rawDmg, shielded,
+    dist: d, backstab, fromDark, flanked: cov.flanked, cover: cov.cover,
+  };
 }
 
 export function passable(g, x, y, self) {
@@ -309,15 +326,14 @@ export function resolveAttack(g, atk, def, opts = {}) {
   let dmg = 0, crit = false;
   if (hit) {
     crit = g.rng() * 100 < f.crit;
-    dmg = crit ? Math.ceil(f.dmg * 1.5) : f.dmg;
-    // Vanguard shield: adjacent allied vanguard absorbs 1.
-    const shielded = g.units.some((u) => u.alive && u.side === def.side && u.cls === 'vanguard' && u !== def && dist(u, def) === 1);
-    if (shielded && dmg > 1) dmg -= 1;
+    dmg = crit ? f.critDmg : f.dmg; // shield already inside the forecast (F2)
     def.hp -= dmg;
   }
   const wasHidden = isHidden(g, lightMap(g), atk);
-  if (f.fromDark && isShade(atk)) atk.lantern = true; // revealed by the strike
-  else if (wasHidden) atk.lantern = true;
+  if (isShade(atk) && !atk.lantern && (f.fromDark || wasHidden)) {
+    atk.lantern = true; // revealed by the strike
+    atk.snuffLocked = true; // cannot re-snuff until its next turn (F4)
+  }
   atk.telegraph = false;
   log(g, `${CLASSES[atk.cls].name} -> ${CLASSES[def.cls].name}: ${f.hit}% roll ${roll} ${hit ? `HIT ${dmg}${crit ? ' CRIT' : ''}` : 'MISS'}`);
   let died = false;
@@ -330,26 +346,37 @@ export function resolveAttack(g, atk, def, opts = {}) {
   return { type: 'attack', atk, def, hit, crit, dmg, roll, forecast: f, died };
 }
 
-// Move a unit along a path (already validated). Overwatch reactions from the
-// opposing side fire mid-path; events are returned in order for animation.
+// Move a unit along a path (already validated), one tile at a time.
+// Overwatch (F5): a watcher fires the moment the mover has moved 2+ tiles
+// this turn (accumulated across separate move actions, so 1+1 does not
+// dodge it) AND steps onto a lit tile the watcher can shoot — even if the
+// move later ends in darkness. Events are split into move segments around
+// each shot so animation shows the shot where it really happens.
 export function moveUnit(g, unit, path) {
-  const events = [{ type: 'move', unit, path }];
-  const steps = path.length - 1;
-  unit.x = path[path.length - 1][0]; unit.y = path[path.length - 1][1];
-  unit.movedTiles += steps;
-  if (steps >= 2) {
+  const events = [];
+  let segment = [path[0]];
+  const flush = () => { if (segment.length > 1) events.push({ type: 'move', unit, path: segment }); segment = [[unit.x, unit.y]]; };
+  for (let i = 1; i < path.length; i++) {
+    unit.x = path[i][0]; unit.y = path[i][1];
+    unit.movedTiles += 1;
+    segment.push(path[i]);
+    if (unit.movedTiles < 2) continue;
     for (const w of g.units) {
-      if (!w.alive || w.side === unit.side || !w.overwatch || !unit.alive) continue;
+      if (!w.alive || w.evacuated || w.side === unit.side || !w.overwatch || !unit.alive) continue;
       const lit = lightMap(g);
-      if (!isLit(lit, g, unit.x, unit.y)) continue;
+      if (!isLit(lit, g, unit.x, unit.y)) continue; // dark tile: no shot (yet)
       const f = forecast(g, w, unit, { overwatch: true, lit });
-      if (!f.ok) continue;
+      if (!f.ok) continue; // out of range / no LoS: watcher stays ready for a later tile
       w.overwatch = false;
       log(g, `${CLASSES[w.cls].name} overwatch fires!`);
+      flush();
       events.push(resolveAttack(g, w, unit, { overwatch: true }));
       if (!unit.alive) break;
     }
+    if (!unit.alive) break; // died mid-path: stays on the tile where it fell
   }
+  flush();
+  if (!events.length) events.push({ type: 'move', unit, path: [path[0], [unit.x, unit.y]] });
   return events;
 }
 
@@ -357,7 +384,7 @@ export function spendMove(g, unit, dest) {
   const reach = reachable(g, unit);
   const node = reach.get(dest.x + ',' + dest.y);
   if (!node || unit.ap < 1) return null;
-  unit.undo = { x: unit.x, y: unit.y, ap: unit.ap };
+  unit.undo = { x: unit.x, y: unit.y, ap: unit.ap, lantern: unit.lantern, movedTiles: unit.movedTiles };
   unit.ap -= 1;
   const events = moveUnit(g, unit, node.path);
   if (events.some((e) => e.type === 'attack')) unit.undo = null; // no undo through fire
@@ -367,7 +394,9 @@ export function spendMove(g, unit, dest) {
 }
 export function undoMove(g, unit) {
   if (!unit.undo) return false;
-  unit.x = unit.undo.x; unit.y = unit.undo.y; unit.ap = unit.undo.ap; unit.undo = null;
+  unit.x = unit.undo.x; unit.y = unit.undo.y; unit.ap = unit.undo.ap;
+  unit.lantern = unit.undo.lantern; unit.movedTiles = unit.undo.movedTiles;
+  unit.undo = null;
   log(g, `${CLASSES[unit.cls].name} steps back (undo).`);
   return true;
 }
@@ -380,27 +409,44 @@ export function spendAttack(g, atk, def) {
   atk.undo = null; atk.acted = true;
   return ev;
 }
+export function hasAdjacentCover(g, unit) {
+  return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
+    const t = tileAt(g, unit.x + dx, unit.y + dy);
+    return t === 'L' || t === 'H';
+  });
+}
 export function setOverwatch(g, unit) {
-  if (unit.ap < 1 || unit.hunkered) return false;
+  // Melee overwatch is near-useless (range 1, mover must end adjacent in
+  // light): not offered, for player or AI (M7).
+  if (unit.ap < 1 || unit.hunkered || CLASSES[unit.cls].range <= 1) return false;
   unit.overwatch = true; unit.ap = 0; unit.undo = null; unit.acted = true;
   log(g, `${CLASSES[unit.cls].name} on overwatch.`);
   return true;
 }
 export function setHunker(g, unit) {
-  if (unit.ap < 1) return false;
+  // Hunker only doubles cover; in the open it does nothing, so it is not
+  // offered there (M7).
+  if (unit.ap < 1 || !hasAdjacentCover(g, unit)) return false;
   unit.hunkered = true; unit.overwatch = false; unit.ap = 0; unit.undo = null; unit.acted = true;
   log(g, `${CLASSES[unit.cls].name} hunkers down (cover doubled).`);
   return true;
 }
 export function toggleLantern(g, unit) {
   if (!isShade(unit)) return false;
+  // F4: a Shade revealed by her own strike cannot re-snuff for free in the
+  // same turn. The lock clears at the start of her side's next turn.
+  if (unit.lantern && unit.snuffLocked) {
+    log(g, `${CLASSES[unit.cls].name} is revealed — she cannot snuff her lantern again this turn.`);
+    return false;
+  }
   unit.lantern = !unit.lantern;
   log(g, `${CLASSES[unit.cls].name} ${unit.lantern ? 'lights' : 'snuffs'} her lantern.`);
   return true;
 }
 export function heal(g, keeper, ally) {
   if (keeper.cls !== 'keeper' || keeper.ap < 1 || keeper.cooldown > 0) return null;
-  if (dist(keeper, ally) > 3 || ally.side !== keeper.side || ally.hp >= ally.maxHp) return null;
+  if (ally === keeper) return null; // heals another ally, never herself (M4)
+  if (dist(keeper, ally) > 3 || ally.side !== keeper.side || !ally.alive || ally.evacuated || ally.hp >= ally.maxHp) return null;
   const amount = Math.min(4, ally.maxHp - ally.hp);
   ally.hp += amount; keeper.cooldown = 2; keeper.ap = 0; keeper.undo = null; keeper.acted = true;
   log(g, `Keeper heals ${CLASSES[ally.cls].name} +${amount}.`);
@@ -409,8 +455,9 @@ export function heal(g, keeper, ally) {
 export function captureTower(g, unit) {
   const t = g.towers.find((t) => Math.abs(t.x - unit.x) + Math.abs(t.y - unit.y) <= 1);
   if (!t || unit.ap < 1 || t.owner === unit.side) return false;
+  if (t.owner === 'player' && unit.side === 'enemy') g.towerLost = true;
   t.owner = unit.side; unit.ap = 0; unit.undo = null; unit.acted = true;
-  log(g, `${CLASSES[unit.cls].name} lights the tower!`);
+  log(g, unit.side === 'player' ? `${CLASSES[unit.cls].name} lights the tower!` : `${CLASSES[unit.cls].name} seizes the tower — its light turns against you!`);
   checkEnd(g);
   return true;
 }
@@ -422,17 +469,21 @@ export function evacuate(g, unit) {
   return true;
 }
 
+// The dawn deadline is part of the mission, shown in HUD + objective (F6).
+export const turnLimit = (g) => g.mission.turnLimit ?? (g.mission.par + 6);
+
 export function objectiveText(g) {
   const m = g.mission;
   const owned = g.towers.filter((t) => t.owner === 'player').length;
+  const by = m.objective === 'hold' ? '' : ` · win by turn ${turnLimit(g)}`;
   switch (m.objective) {
-    case 'capture': return `Light ${m.towersNeeded} tower${m.towersNeeded > 1 ? 's' : ''} (${owned}/${m.towersNeeded})`;
-    case 'hold': return `Tower ${owned ? 'lit' : 'DARK - relight it!'} at dawn: turn ${Math.min(g.turn, m.holdTurns)}/${m.holdTurns}`;
-    case 'evac': return `Evacuate ${m.evacNeeded} heroes (${g.evacuated}/${m.evacNeeded})`;
-    case 'bell': return `Tower ${owned ? 'lit' : 'dark'} + clear enemies (${g.units.filter((u) => u.side === 'enemy' && u.alive).length} left)`;
+    case 'capture': return `Light ${m.towersNeeded} tower${m.towersNeeded > 1 ? 's' : ''} (${owned}/${m.towersNeeded})${by}`;
+    case 'hold': return `Keep the tower lit through turn ${m.holdTurns} (now ${Math.min(g.turn, m.holdTurns)}/${m.holdTurns})${owned ? '' : ' — TOWER DARK, relight it!'}`;
+    case 'evac': return `Evacuate ${m.evacNeeded} heroes (${g.evacuated}/${m.evacNeeded})${by}`;
+    case 'bell': return `Tower ${owned ? 'lit' : 'dark'} + clear enemies (${g.units.filter((u) => u.side === 'enemy' && u.alive).length} left)${by}`;
     case 'finale': {
       const shades = g.units.filter((u) => u.cls === 'eshade' && u.alive).length;
-      return `Tower ${owned ? 'lit' : 'dark'} + end Night Shades (${shades} left)`;
+      return `Tower ${owned ? 'lit' : 'dark'} + end Night Shades (${shades} left)${by}`;
     }
     default: return '';
   }
@@ -451,7 +502,7 @@ export function checkEnd(g) {
   if (m.objective === 'finale' && owned >= 1 && !g.units.some((u) => u.cls === 'eshade' && u.alive)) win = true;
   if (playersAlive === 0 && g.evacuated < (m.evacNeeded || 99)) lose = true;
   if (m.objective === 'evac' && g.evacuated + playersAlive < m.evacNeeded) lose = true;
-  if (g.turn > m.par + 6 && m.objective !== 'hold') lose = true;
+  if (g.turn > turnLimit(g) && m.objective !== 'hold') lose = true; // dawn deadline, shown in HUD (F6)
   if (win) g.over = { result: 'win', stars: 1 + (g.fallen === 0 ? 1 : 0) + (g.turn <= m.par ? 1 : 0) };
   else if (lose) g.over = { result: 'lose', stars: 0 };
   if (g.over) log(g, g.over.result === 'win' ? `Victory in ${g.turn} turns — ${g.over.stars} star${g.over.stars > 1 ? 's' : ''}.` : 'The light goes out...');
@@ -472,7 +523,9 @@ function shotScore(g, unit, from, target, lit) {
 }
 function tileScore(g, unit, pos, lit) {
   let s = 0;
-  const cov = Math.max(...g.units.filter((u) => u.alive && u.side !== unit.side)
+  // Only foes the unit can actually see count (M6: no omniscience about a
+  // hidden Shade).
+  const cov = Math.max(...g.units.filter((u) => u.alive && !u.evacuated && u.side !== unit.side && !isHidden(g, lit, u))
     .map((e) => coverInfo(g, e, { x: pos.x, y: pos.y }).cover), 0);
   s += cov / 10;
   const litHere = isLit(lit, g, pos.x, pos.y);
@@ -483,31 +536,56 @@ function tileScore(g, unit, pos, lit) {
 }
 
 // One unit's full activation for AI (enemy) or bot (player). Returns events.
-// Enemy Shades never strike from hiding without a telegraph turn first.
+// Enemy Shades never strike from darkness without a telegraph turn first:
+// the decision is made from the tile they END their move on (F3), so
+// starting in light and slipping into darkness still telegraphs.
 export function aiActivate(g, unit) {
+  const wasTelegraph = unit.telegraph;
+  const events = aiActivateInner(g, unit);
+  // A telegraph that was not used this activation expires, so a stale
+  // warning never grants a free dark strike on a later turn.
+  if (wasTelegraph && unit.telegraph
+    && !events.some((e) => e.type === 'attack' && e.atk === unit)
+    && !events.some((e) => e.type === 'telegraph')) unit.telegraph = false;
+  return events;
+}
+function aiActivateInner(g, unit) {
   const events = [];
   if (!unit.alive || unit.evacuated || g.over) return events;
   unit.ap = 2; unit.hunkered = false; unit.overwatch = false; unit.movedTiles = 0;
+  unit.snuffLocked = false; // new own turn: may snuff again (F4)
+  // A Night Shade revealed last turn snuffs again now that the lock has
+  // cleared — the player had a full turn to shoot her while lit.
+  if (unit.cls === 'eshade' && unit.lantern) toggleLantern(g, unit);
   if (unit.cooldown > 0) unit.cooldown--;
-  const foes = () => g.units.filter((u) => u.alive && !u.evacuated && u.side !== unit.side);
+  // Known foes only (M6): a hidden Shade is unknown unless already adjacent.
+  const lit0 = lightMap(g);
+  const foes = () => g.units.filter((u) => u.alive && !u.evacuated && u.side !== unit.side
+    && (!isHidden(g, lit0, u) || dist(unit, u) <= 1));
   const allies = () => g.units.filter((u) => u.alive && !u.evacuated && u.side === unit.side);
 
-  // Keeper heals a badly hurt ally first.
+  // Keeper heals a badly hurt ally first (never herself, M4).
   if (unit.cls === 'keeper' && unit.cooldown === 0) {
-    const hurt = allies().filter((a) => a.hp <= a.maxHp - 3 && dist(unit, a) <= 3)
+    const hurt = allies().filter((a) => a !== unit && a.hp <= a.maxHp - 3 && dist(unit, a) <= 3)
       .sort((a, b) => a.hp - b.hp)[0];
     if (hurt) { const ev = heal(g, unit, hurt); if (ev) events.push(ev); return events; }
   }
-  // Capture / evacuate if already in place.
+  // Capture / evacuate if already in place. Enemies retake towers in every
+  // mission, not just Hold (M6).
   if (unit.side === 'player' && tileAt(g, unit.x, unit.y) === 'E' && evacuate(g, unit)) return events;
   const towerHere = g.towers.find((t) => dist(unit, t) <= 1 && t.owner !== unit.side);
-  const wantsTower = unit.side === 'player' || g.mission.objective === 'hold';
-  if (towerHere && wantsTower && captureTower(g, unit)) { events.push({ type: 'capture', unit }); return events; }
+  const wantsTower = true;
+  // Enemies retake towers (M6), but a defender in reach is fought first —
+  // otherwise every tower is stolen the moment an enemy steps beside it,
+  // including on the final Hold phase with no chance to answer.
+  const hasShot = () => foes().some((f) => forecast(g, unit, f).ok);
+  if (towerHere && (unit.side === 'player' || !hasShot()) && captureTower(g, unit)) { events.push({ type: 'capture', unit }); return events; }
 
   // Evaluate move+shoot plans (including staying put).
   let lit = lightMap(g);
   const reach = reachable(g, unit);
   const spots = [{ x: unit.x, y: unit.y, path: [[unit.x, unit.y]], cost: 0 }, ...reach.values()];
+  const goal = goalTile(g, unit); // once, not per spot (lightMap is pricey)
   let best = null;
   for (const spot of spots) {
     let base = tileScore(g, unit, spot, lit) - spot.cost * 0.2 + g.rng() * 0.5;
@@ -520,7 +598,6 @@ export function aiActivate(g, unit) {
       if (!best || total > best.total) best = { spot, foe, total };
     }
     // Approach value when no shot: close on objective / nearest foe.
-    const goal = goalTile(g, unit);
     const approach = base - dist(spot, goal) * 1.6;
     if (!best || approach > best.total) {
       if (!best || best.foe == null || approach > best.total) best = { spot, foe: null, total: approach };
@@ -528,29 +605,33 @@ export function aiActivate(g, unit) {
   }
   if (!best) return events;
   if (unit.side === 'player' && g.mission.objective === 'evac' && best.foe && best.foe.hp > CLASSES[unit.cls].dmg + 1) {
-    const goal = goalTile(g, unit);
     let run = null;
     for (const spot of spots) { const v = -dist(spot, goal) * 2 + tileScore(g, unit, spot, lit); if (!run || v > run.v) run = { spot, v }; }
     if (run) best = { spot: run.spot, foe: null, total: run.v };
   }
 
-  const hiddenNow = isHidden(g, lit, unit);
-  const mustTelegraph = unit.cls === 'eshade' && hiddenNow && !unit.telegraph && best.foe;
   if (best.spot.cost > 0 && unit.ap >= 1) {
     unit.ap -= 1;
     events.push(...moveUnit(g, unit, best.spot.path));
     if (!unit.alive || g.over) return events;
   }
   lit = lightMap(g);
-  // After moving, capture/evacuate opportunistically.
+  // After moving, capture/evacuate opportunistically (enemies: only when
+  // no defender is in reach to fight instead, see above).
   if (unit.side === 'player' && tileAt(g, unit.x, unit.y) === 'E' && unit.ap >= 1 && evacuate(g, unit)) return events;
-  if (wantsTower && unit.ap >= 1 && captureTower(g, unit)) { events.push({ type: 'capture', unit }); return events; }
+  if (wantsTower && unit.ap >= 1 && (unit.side === 'player' || !hasShot()) && captureTower(g, unit)) { events.push({ type: 'capture', unit }); return events; }
 
-  if (mustTelegraph) {
-    unit.telegraph = true; unit.ap = 0;
-    log(g, 'A Night Shade is about to strike from the dark!');
-    events.push({ type: 'telegraph', unit });
-    return events;
+  // F3: decide from the END of the move. If a Night Shade would strike
+  // from a dark tile (wherever it started the activation) and has not
+  // telegraphed yet, it telegraphs instead of striking — no exceptions.
+  if (unit.cls === 'eshade' && !unit.telegraph && best.foe && best.foe.alive && unit.ap >= 1) {
+    const f = forecast(g, unit, best.foe, { lit });
+    if (f.ok && f.fromDark) {
+      unit.telegraph = true; unit.ap = 0;
+      log(g, 'A Night Shade is about to strike from the dark!');
+      events.push({ type: 'telegraph', unit });
+      return events;
+    }
   }
   if (best.foe && best.foe.alive && unit.ap >= 1) {
     const ev = spendAttack(g, unit, best.foe);
@@ -585,6 +666,10 @@ export function aiActivate(g, unit) {
 
 function goalTile(g, unit) {
   const m = g.mission;
+  const lit = lightMap(g);
+  // Known foes only (M6): never beeline to a hidden Shade's exact tile.
+  const foes = g.units.filter((u) => u.alive && !u.evacuated && u.side !== unit.side
+    && (!isHidden(g, lit, u) || dist(unit, u) <= 1));
   if (unit.side === 'player') {
     if (m.objective === 'evac') {
       let best = null;
@@ -595,11 +680,15 @@ function goalTile(g, unit) {
     const t = g.towers.find((t) => t.owner !== 'player');
     if (t) return t;
   } else {
+    // Enemies retake a player-lit tower in every mission (M6) when it is
+    // the mission focus, nearby, or there is no visible foe to press.
     const t = g.towers.find((t) => t.owner === 'player');
-    if (t && (m.objective === 'hold' || m.objective === 'bell')) return t;
+    if (t && (m.objective === 'hold' || m.objective === 'bell' || dist(unit, t) <= 6 || !foes.length)) return t;
   }
-  const foes = g.units.filter((u) => u.alive && !u.evacuated && u.side !== unit.side);
-  if (!foes.length) return { x: unit.x, y: unit.y };
+  if (!foes.length) {
+    const t = g.towers.find((t) => t.owner !== unit.side);
+    return t || { x: g.w >> 1, y: g.h >> 1 }; // patrol the centre, not the hidden foe
+  }
   return foes.sort((a, b) => dist(unit, a) - dist(unit, b))[0];
 }
 
@@ -619,44 +708,69 @@ export function enemyPhase(g) {
 }
 
 export function endPlayerTurn(g) {
-  const m = g.mission;
-  if (m.objective === 'hold' && g.turn >= m.holdTurns && !g.over) {
-    if (g.towers.some((t) => t.owner === 'player')) {
-      g.over = { result: 'win', stars: 1 + (g.fallen === 0 ? 1 : 0) + 1 };
-      log(g, 'Dawn breaks. The line held!');
-    } else {
-      g.over = { result: 'lose', stars: 0 };
-      log(g, 'Dawn breaks on a dark tower...');
-    }
+  // Hold the Line is NOT decided here (M2): the enemy still gets its 5th
+  // phase. Dawn is judged in startPlayerTurn, after that phase.
+  return checkEnd(g);
+}
+
+// Spawn one wave unit (M3): exact tile if free, else the nearest free
+// passable tile; if the whole board is blocked it queues for next turn
+// instead of silently vanishing. The mission HP override is honoured.
+function spawnWaveUnit(g, [cls, x, y, hp]) {
+  const c = CLASSES[cls];
+  let spot = null;
+  const candidates = [];
+  for (let yy = 0; yy < g.h; yy++) for (let xx = 0; xx < g.w; xx++)
+    candidates.push({ x: xx, y: yy, d: Math.abs(xx - x) + Math.abs(yy - y) });
+  candidates.sort((a, b) => a.d - b.d || a.y - b.y || a.x - b.x);
+  for (const cand of candidates) {
+    if (passable(g, cand.x, cand.y, null)) { spot = cand; break; }
   }
-  return g.over;
+  if (!spot) {
+    g.pendingWaves.push([cls, x, y, hp]);
+    log(g, `Something stirs in the dark, but every approach is blocked...`);
+    return false;
+  }
+  g.units.push({
+    id: uid++, cls, side: 'enemy', x: spot.x, y: spot.y,
+    hp: hp ?? c.hp, maxHp: hp ?? c.hp, ap: 2, lantern: cls !== 'eshade',
+    overwatch: false, hunkered: false, telegraph: false, cooldown: 0,
+    alive: true, evacuated: false, movedTiles: 0, undo: null, acted: false, snuffLocked: false,
+  });
+  log(g, spot.d === 0
+    ? `A ${c.name} emerges from the dark!`
+    : `A ${c.name} emerges from the dark beside the blocked approach!`);
+  return true;
 }
 
 export function startPlayerTurn(g) {
   g.turn++;
   g.phase = 'player';
   const m = g.mission;
-  if (m.waves && m.waves[g.turn]) {
-    for (const [cls, x, y] of m.waves[g.turn]) {
-      if (!unitAt(g, x, y)) {
-        const c = CLASSES[cls];
-        g.units.push({ id: uid++, cls, side: 'enemy', x, y, hp: c.hp, maxHp: c.hp, ap: 2, lantern: cls !== 'eshade', overwatch: false, hunkered: false, telegraph: false, cooldown: 0, alive: true, evacuated: false, movedTiles: 0, undo: null, acted: false });
-        log(g, `More ${c.name}s emerge from the dark!`);
-      }
-    }
-  }
+  // Dawn after the final enemy phase decides Hold (M2). Stars are honest:
+  // finish + no hero fallen + tower never lost (par is the hold itself,
+  // so no free par star).
   if (m.objective === 'hold' && g.turn > m.holdTurns && !g.over) {
     if (g.towers.some((t) => t.owner === 'player')) {
-      g.over = { result: 'win', stars: 1 + (g.fallen === 0 ? 1 : 0) + 1 };
+      g.over = { result: 'win', stars: 1 + (g.fallen === 0 ? 1 : 0) + (g.towerLost ? 0 : 1) };
       log(g, 'Dawn breaks. The line held!');
     } else {
       g.over = { result: 'lose', stars: 0 };
       log(g, 'Dawn breaks on a dark tower...');
     }
+    return g.over;
+  }
+  if (g.pendingWaves.length) {
+    const queued = g.pendingWaves; g.pendingWaves = [];
+    for (const w of queued) spawnWaveUnit(g, w);
+  }
+  if (m.waves && m.waves[g.turn]) {
+    for (const w of m.waves[g.turn]) spawnWaveUnit(g, w);
   }
   for (const u of g.units) {
     if (u.side !== 'player') continue;
     u.ap = 2; u.hunkered = false; u.overwatch = false; u.movedTiles = 0; u.undo = null; u.acted = false;
+    u.snuffLocked = false; // new turn: a revealed Shade may snuff again (F4)
     if (u.cooldown > 0) u.cooldown--;
   }
   checkEnd(g);

@@ -3,10 +3,12 @@
 import * as E from './engine.js';
 
 const $ = (id) => document.getElementById(id);
-const canvas = $('board'), ctx = canvas.getContext('2d');
+const canvas = $('board');
+let ctx = canvas.getContext('2d'); // swapped briefly when painting the cached board layer
 const params = new URLSearchParams(location.search);
 const SHOT = params.get('shot');
-const SEED = Number(params.get('seed') || 20261214);
+const SEED_PARAM = params.has('seed') ? Number(params.get('seed')) : null;
+const nextSeed = () => SEED_PARAM ?? ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0); // M5: fresh seed every start/replay
 
 const save = {
   get stars() { try { return JSON.parse(localStorage.getItem('lantern-line-stars') || '{}'); } catch { return {}; } },
@@ -27,6 +29,8 @@ let cursor = { x: 0, y: 0 };
 let busy = false;          // animating / enemy phase
 let particles = [], floaters = [], anims = [];
 let screen = 'menu';
+let gameGen = 0;           // F8: bumped on menu/start; stale async work aborts
+let armed = null;          // F7: {atkId, defId} touch forecast armed, tap again to strike
 
 // ---------- audio (procedural WebAudio, no assets) ----------
 let AC = null;
@@ -60,10 +64,13 @@ const tileSize = () => canvas.width / (g ? g.w : 12);
 const center = (x, y) => { const t = tileSize(); return [x * t + t / 2, y * t + t / 2]; };
 let speedFactor = 1; // click / Space during the enemy phase fast-forwards it
 const sleep = (ms) => new Promise((r) => setTimeout(r, settings.motion ? Math.min(ms, 30) : ms / speedFactor));
+let bannerGen = 0;
 function banner(text, ms = 1100) {
   const b = $('banner'); b.textContent = text; b.hidden = false;
-  setTimeout(() => { b.hidden = true; }, settings.motion ? 350 : ms);
+  const gen = ++bannerGen;
+  setTimeout(() => { if (gen === bannerGen) b.hidden = true; }, settings.motion ? 350 : ms);
 }
+function hideBanner() { bannerGen++; $('banner').hidden = true; }
 function burst(x, y, color, n = 16) {
   if (settings.motion) return;
   const [cx, cy] = center(x, y);
@@ -102,12 +109,27 @@ function drawShape(shape, cx, cy, r, fill, stroke) {
   ctx.lineWidth = 3; ctx.strokeStyle = stroke; ctx.stroke();
 }
 
-function render(now = 0) {
-  requestAnimationFrame(render);
-  if (!g) { drawMenuBackdrop(now); return; }
-  const t = tileSize(), lit = E.lightMap(g);
+let litCache = { key: '', lit: null };
+function cachedLight() {
+  const key = g.units.map((u) => `${u.x},${u.y},${u.lantern ? 1 : 0},${u.alive && !u.evacuated ? 1 : 0}`).join(';')
+    + '|' + g.towers.map((t) => t.owner || '-').join(',');
+  if (key !== litCache.key) litCache = { key, lit: E.lightMap(g) };
+  return litCache.lit;
+}
+// Static board layer (tiles + terrain + glow) painted once per light
+// change instead of every frame: keeps animation timers honest on weak
+// hardware, which the <=3s enemy phase depends on (F9).
+let boardLayer = null, boardLayerKey = '';
+function paintBoardLayer(t, lit, now) {
+  const key = [canvas.width, canvas.height, settings.contrast, settings.motion,
+    g.towers.map((tw) => tw.owner || '-').join(','), lit.map((v) => (v ? 1 : 0)).join('')].join('|');
+  if (boardLayer && key === boardLayerKey) return;
+  boardLayerKey = key;
+  if (!boardLayer) boardLayer = document.createElement('canvas');
+  boardLayer.width = canvas.width; boardLayer.height = canvas.height;
+  const main = ctx;
+  ctx = boardLayer.getContext('2d');
   const hc = settings.contrast;
-  // tiles
   for (let y = 0; y < g.h; y++) for (let x = 0; x < g.w; x++) {
     const tile = E.tileAt(g, x, y), isLit = lit[E.idx(g, x, y)];
     const checker = (x + y) % 2 === 0;
@@ -124,6 +146,14 @@ function render(now = 0) {
     ctx.lineWidth = 1; ctx.strokeRect(x * t + 0.5, y * t + 0.5, t - 1, t - 1);
     drawTerrain(tile, x, y, t, isLit, now);
   }
+  ctx = main;
+}
+function render(now = 0) {
+  requestAnimationFrame(render);
+  if (!g) { drawMenuBackdrop(now); return; }
+  const t = tileSize(), lit = cachedLight();
+  paintBoardLayer(t, lit, now);
+  ctx.drawImage(boardLayer, 0, 0);
   // movement highlight + path
   if (selected && selected.side === 'player' && selected.ap >= 1 && !busy && g.phase === 'player' && !g.over) {
     const reach = E.reachable(g, selected);
@@ -183,12 +213,20 @@ function render(now = 0) {
 function drawTerrain(tile, x, y, t, isLit, now) {
   const [cx, cy] = center(x, y);
   if (tile === '#') {
-    ctx.fillStyle = settings.contrast ? '#333' : '#232a4d';
+    // Pale slate brick with a bright cap: walls must never read as dark
+    // floor, lit or not (M7).
+    ctx.fillStyle = settings.contrast ? '#666' : '#4a5896';
     ctx.fillRect(x * t + 2, y * t + 2, t - 4, t - 4);
-    ctx.fillStyle = 'rgba(255,255,255,.10)';
-    ctx.fillRect(x * t + 2, y * t + 2, t - 4, 7);
-    ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(x * t + 4, y * t + t / 2); ctx.lineTo(x * t + t - 4, y * t + t / 2); ctx.stroke();
+    ctx.fillStyle = settings.contrast ? '#ddd' : 'rgba(210,222,255,.55)';
+    ctx.fillRect(x * t + 2, y * t + 2, t - 4, 8);
+    ctx.strokeStyle = 'rgba(8,10,28,.65)'; ctx.lineWidth = 2;
+    ctx.strokeRect(x * t + 2, y * t + 2, t - 4, t - 4);
+    ctx.beginPath();
+    ctx.moveTo(x * t + 4, y * t + t / 2); ctx.lineTo(x * t + t - 4, y * t + t / 2);
+    ctx.moveTo(x * t + t / 2, y * t + 10); ctx.lineTo(x * t + t / 2, y * t + t / 2);
+    ctx.moveTo(x * t + t * 0.28, y * t + t / 2); ctx.lineTo(x * t + t * 0.28, y * t + t - 4);
+    ctx.moveTo(x * t + t * 0.72, y * t + t / 2); ctx.lineTo(x * t + t * 0.72, y * t + t - 4);
+    ctx.stroke();
   } else if (tile === 'L' || tile === 'H') {
     const hgt = tile === 'H' ? 0.72 : 0.42;
     ctx.fillStyle = tile === 'H' ? '#7a5c38' : '#8a6a42';
@@ -286,7 +324,7 @@ function drawMenuBackdrop(now) {
 // ---------- HUD / panels ----------
 function refresh() {
   if (!g) return;
-  $('missionInfo').textContent = `Mission ${g.mission.id}: ${g.mission.name} · Turn ${g.turn} (par ${g.mission.par}) · ${g.phase === 'player' ? 'Your move' : 'Enemy…'}`;
+  $('missionInfo').textContent = `Mission ${g.mission.id}: ${g.mission.name} · Turn ${g.turn}/${E.turnLimit(g)} (par ${g.mission.par}) · ${g.phase === 'player' ? 'Your move' : 'Enemy…'}`;
   $('objective').textContent = '🎯 ' + E.objectiveText(g);
   $('log').innerHTML = g.log.slice(-14).map((l) => `<div>${l}</div>`).join('');
   $('log').scrollTop = $('log').scrollHeight;
@@ -317,12 +355,14 @@ function renderForecast() {
   const f = E.forecast(g, selected, target);
   box.hidden = false;
   if (!f.ok) { box.innerHTML = `<h3>${E.CLASSES[selected.cls].name} → ${E.CLASSES[target.cls].name}</h3><div class="bad">✖ ${f.reason}</div>`; return; }
+  const armedHere = armed && armed.atkId === selected.id && armed.defId === target.id;
   box.innerHTML = `<h3>${E.CLASSES[selected.cls].name} → ${E.CLASSES[target.cls].name}${f.backstab ? ' 🗡 BACKSTAB' : ''}</h3>
     <table>${f.lines.map((l) => `<tr><td>${l.label}${l.crit ? ` (+${l.crit} crit)` : ''}</td><td>${l.val > 0 ? '+' : ''}${l.val}</td></tr>`).join('')}
     <tr class="total"><td>HIT CHANCE</td><td>${f.hit}%</td></tr>
-    <tr><td>Damage / Crit ${f.crit}%</td><td>${f.dmg} / ${Math.ceil(f.dmg * 1.5)}</td></tr>
+    ${f.shielded ? '<tr><td>Vanguard shield</td><td>-1 dmg</td></tr>' : ''}
+    <tr><td>Damage / Crit ${f.crit}%</td><td>${f.dmg} / ${f.critDmg}</td></tr>
     <tr><td>Target HP</td><td>${target.hp}/${target.maxHp}${f.dmg >= target.hp ? ' ☠ lethal' : ''}</td></tr></table>
-    <div class="blurb">Click the enemy to strike. No hidden modifiers — ever.</div>`;
+    <div class="blurb">${armedHere ? 'Tap the enemy again to strike.' : 'Click / tap the enemy to strike.'} No hidden modifiers — ever.</div>`;
 }
 function renderActions() {
   const box = $('actions'); box.innerHTML = '';
@@ -336,17 +376,25 @@ function renderActions() {
   if (!u || u.side !== 'player' || g.phase !== 'player' || g.over) {
     mk('— select a hero —', () => {}, false); return;
   }
-  mk('👁 Overwatch (O)', () => act(() => E.setOverwatch(g, u)), u.ap >= 1 && !u.hunkered, 'Fire on enemies moving 2+ tiles in light, -15');
-  mk('🛡 Hunker (H)', () => act(() => E.setHunker(g, u)), u.ap >= 1, 'Cover doubled until your next turn');
-  if (E.isShade(u)) mk(u.lantern ? '🌑 Snuff lantern (L)' : '🏮 Light lantern (L)', () => act(() => { E.toggleLantern(g, u); sfx.lantern(); burst(u.x, u.y, '#ffcf6e', 10); }), true, 'Free. Dark + snuffed = hidden, backstab 5');
+  const ranged = E.CLASSES[u.cls].range > 1;
+  mk('👁 Overwatch (O)', () => act(() => E.setOverwatch(g, u)), u.ap >= 1 && !u.hunkered && ranged,
+    ranged ? 'Fire when an enemy has moved 2+ tiles this turn and steps through light, -15' : 'Melee heroes cannot overwatch');
+  const coverNear = E.hasAdjacentCover(g, u);
+  mk('🛡 Hunker (H)', () => act(() => E.setHunker(g, u)), u.ap >= 1 && coverNear,
+    coverNear ? 'Cover doubled until your next turn' : 'Hunker needs cover beside you');
+  if (E.isShade(u)) mk(u.lantern ? '🌑 Snuff lantern (L)' : '🏮 Light lantern (L)',
+    () => act(() => { if (E.toggleLantern(g, u)) { sfx.lantern(); burst(u.x, u.y, '#ffcf6e', 10); } }),
+    !(u.lantern && u.snuffLocked),
+    u.lantern && u.snuffLocked ? 'Revealed by her strike — cannot re-snuff this turn' : 'Free. Dark + snuffed = hidden, backstab 6');
   const tower = g.towers.find((t) => E.dist(u, t) <= 1 && t.owner !== 'player');
   if (tower) mk('🏮 Capture tower', () => act(() => { if (E.captureTower(g, u)) { sfx.lantern(); burst(tower.x, tower.y, '#ffcf6e', 26); banner('TOWER LIT!'); } }), u.ap >= 1);
   if (E.tileAt(g, u.x, u.y) === 'E') mk('➜ Evacuate', () => act(() => E.evacuate(g, u)), u.ap >= 1);
   if (u.cls === 'keeper') {
-    const hurt = g.units.filter((a) => a.side === 'player' && a.alive && !a.evacuated && a.hp < a.maxHp && E.dist(u, a) <= 3)
+    const hurt = g.units.filter((a) => a !== u && a.side === 'player' && a.alive && !a.evacuated && a.hp < a.maxHp && E.dist(u, a) <= 3)
       .sort((a, b) => a.hp - b.hp)[0];
-    mk(hurt ? `✚ Heal ${E.CLASSES[hurt.cls].name} +4` : '✚ Heal (no target)', () => act(() => { const ev = E.heal(g, u, hurt); if (ev) { sfx.heal(); floater(hurt.x, hurt.y, '+4', '#4dd8c2'); burst(hurt.x, hurt.y, '#4dd8c2', 14); } }),
-      u.ap >= 1 && u.cooldown === 0 && !!hurt, u.cooldown ? `Cooldown ${u.cooldown}` : 'Heal ally within 3 for 4');
+    const amount = hurt ? Math.min(4, hurt.maxHp - hurt.hp) : 0;
+    mk(hurt ? `✚ Heal ${E.CLASSES[hurt.cls].name} +${amount}` : '✚ Heal (no ally in reach)', () => act(() => { const ev = E.heal(g, u, hurt); if (ev) { sfx.heal(); floater(hurt.x, hurt.y, `+${-ev.dmg}`, '#4dd8c2'); burst(hurt.x, hurt.y, '#4dd8c2', 14); } }),
+      u.ap >= 1 && u.cooldown === 0 && !!hurt, u.cooldown ? `Cooldown ${u.cooldown}` : 'Heal another ally within 3 for up to 4');
   }
   mk('↩ Undo move (U)', () => act(() => E.undoMove(g, u)), !!u.undo);
   mk('⏭ Next hero (Tab)', () => cycleHero());
@@ -359,8 +407,9 @@ function afterAction() {
 }
 
 // ---------- animation of engine events ----------
-async function playEvents(events) {
+async function playEvents(events, gen = gameGen) {
   for (const ev of events) {
+    if (gen !== gameGen) return; // F8: a newer game owns the screen now
     if (ev.type === 'move') {
       const u = ev.unit, path = ev.path;
       if (settings.motion || path.length < 2) { await sleep(60); continue; }
@@ -368,10 +417,10 @@ async function playEvents(events) {
       for (let i = 1; i < path.length; i++) {
         const [x0, y0] = center(path[i - 1][0], path[i - 1][1]);
         const [x1, y1] = center(path[i][0], path[i][1]);
-        const steps = 7;
+        const steps = 4;
         for (let s = 1; s <= steps; s++) {
           anim.x = x0 + (x1 - x0) * (s / steps); anim.y = y0 + (y1 - y0) * (s / steps);
-          await sleep(26);
+          await sleep(11);
         }
         sfx.step();
       }
@@ -380,19 +429,19 @@ async function playEvents(events) {
       sfx.shoot();
       const [x0, y0] = center(ev.atk.x, ev.atk.y), [x1, y1] = center(ev.def.x, ev.def.y);
       particles.push({ x: x0, y: y0, vx: (x1 - x0) / 9, vy: (y1 - y0) / 9, life: 0.5, color: '#ffe9a8', r: 5 });
-      await sleep(190);
+      await sleep(75);
       if (ev.hit) { sfx.hit(); floater(ev.def.x, ev.def.y, `-${ev.dmg}${ev.crit ? ' CRIT!' : ''}`, ev.crit ? '#ffd400' : '#ff8a8a'); burst(ev.def.x, ev.def.y, '#ffb84d', ev.crit ? 26 : 14); }
       else { sfx.miss(); floater(ev.def.x, ev.def.y, 'MISS', '#cfd6ff'); }
       if (ev.died) { burst(ev.def.x, ev.def.y, '#ffffff', 30); floater(ev.def.x, ev.def.y, 'DOWN', '#fff'); }
-      refresh(); await sleep(260);
+      refresh(); await sleep(95);
     } else if (ev.type === 'telegraph') {
-      banner('⚠ NIGHT SHADE!', 800); sfx.snuff(); await sleep(420);
+      banner('⚠ NIGHT SHADE!', 700); sfx.snuff(); await sleep(200);
     } else if (ev.type === 'snuff') {
-      banner('THE BELL IS SNUFFED', 900); sfx.snuff(); burst(ev.tower.x, ev.tower.y, '#8a93c9', 22); await sleep(420);
+      banner('THE BELL IS SNUFFED', 800); sfx.snuff(); burst(ev.tower.x, ev.tower.y, '#8a93c9', 22); await sleep(200);
     } else if (ev.type === 'capture') {
-      sfx.lantern(); burst(ev.unit.x, ev.unit.y, '#ffcf6e', 22); await sleep(300);
+      sfx.lantern(); burst(ev.unit.x, ev.unit.y, '#ffcf6e', 22); await sleep(140);
     } else if (ev.type === 'heal') {
-      sfx.heal(); floater(ev.def.x, ev.def.y, `+${-ev.dmg}`, '#4dd8c2'); await sleep(300);
+      sfx.heal(); floater(ev.def.x, ev.def.y, `+${-ev.dmg}`, '#4dd8c2'); await sleep(140);
     }
     refresh();
   }
@@ -406,25 +455,28 @@ function nextHero(after = null) {
   const i = heroes.indexOf(after);
   return heroes[(i + 1) % heroes.length];
 }
-function cycleHero() { selected = nextHero(selected); sfx.select(); refresh(); }
+function cycleHero() { selected = nextHero(selected); armed = null; sfx.select(); refresh(); }
 
 async function endTurn() {
   if (busy || !g || g.phase !== 'player' || g.over) return;
+  const gen = gameGen, game = g;
   const apLeft = g.units.filter((u) => u.side === 'player' && u.alive && !u.evacuated && u.ap > 0);
   if (apLeft.length && !SHOT) {
     const ok = await confirmModal(`${apLeft.length} hero${apLeft.length > 1 ? 'es' : ''} still ${apLeft.length > 1 ? 'have' : 'has'} AP left. End the turn anyway?`);
-    if (!ok) return;
+    if (!ok || gen !== gameGen || g !== game) return;
   }
-  busy = true; speedFactor = 1; refresh();
+  busy = true; speedFactor = 1; armed = null; refresh();
   E.endPlayerTurn(g);
   if (g.over) { busy = false; showEnd(); refresh(); return; }
-  banner('ENEMY TURN', 700);
-  await sleep(430);
+  banner('ENEMY TURN', 600);
+  await sleep(160);
+  if (gen !== gameGen || g !== game) return; // menu/restart during the phase (F8)
   const events = E.enemyPhase(g);
-  await playEvents(events);
+  await playEvents(events, gen);
+  if (gen !== gameGen || g !== game) return;
   if (!g.over) {
     E.startPlayerTurn(g);
-    banner(`TURN ${g.turn}`, 700);
+    if (!g.over) banner(`TURN ${g.turn}`, 600);
     selected = nextHero();
   }
   busy = false; refresh();
@@ -456,29 +508,49 @@ canvas.addEventListener('pointerdown', async (ev) => {
   audio();
   const tile = tileFromEvent(ev); if (!tile) return;
   hover = tile; cursor = tile;
-  await clickTile(tile);
+  await clickTile(tile, ev.pointerType);
 });
-async function clickTile(tile) {
+async function clickTile(tile, pointerType = 'mouse') {
+  const gen = gameGen;
   if (g.phase !== 'player' || g.over) return;
   const clicked = E.unitAt(g, tile.x, tile.y);
-  if (clicked && clicked.side === 'player') { selected = clicked; sfx.select(); refresh(); return; }
-  if (!selected || selected.side !== 'player') { if (clicked) { selected = clicked; refresh(); } return; }
+  if (clicked && clicked.side === 'player') { selected = clicked; armed = null; sfx.select(); refresh(); return; }
+  if (!selected || selected.side !== 'player') { if (clicked) { selected = clicked; armed = null; refresh(); } return; }
   if (clicked && clicked.side === 'enemy') {
-    if (selected.ap < 1) return;
+    if (selected.ap < 1) { floater(clicked.x, clicked.y, 'No AP left', '#ff8a8a'); return; }
     const f = E.forecast(g, selected, clicked);
-    if (!f.ok) { floater(clicked.x, clicked.y, f.reason, '#ff8a8a'); banner(f.reason.toUpperCase(), 700); return; }
+    if (!f.ok) { armed = null; floater(clicked.x, clicked.y, f.reason, '#ff8a8a'); banner(f.reason.toUpperCase(), 700); refresh(); return; }
+    // F7: touch has no hover, so the first tap only shows the forecast;
+    // a second tap on the same enemy commits the strike.
+    if ((pointerType === 'touch' || pointerType === 'pen')
+      && !(armed && armed.atkId === selected.id && armed.defId === clicked.id)) {
+      armed = { atkId: selected.id, defId: clicked.id };
+      sfx.select(); refresh(); return;
+    }
+    armed = null;
     busy = true; refresh();
     const ev = E.spendAttack(g, selected, clicked);
-    await playEvents([ev]);
+    await playEvents([ev], gen);
+    if (gen !== gameGen) return;
     busy = false;
+    // Forecast stays on screen after a touch strike: if the hero can act
+    // again, the next tap on the same enemy commits (it was previewed).
+    if ((pointerType === 'touch' || pointerType === 'pen')
+      && selected.ap >= 1 && clicked.alive) armed = { atkId: selected.id, defId: clicked.id };
     if (selected.ap <= 0) selected = nextHero(selected);
     afterAction(); return;
   }
+  armed = null;
   if (selected.ap >= 1) {
     busy = true; refresh();
     const events = E.spendMove(g, selected, tile);
-    if (events) await playEvents(events);
-    busy = false; afterAction();
+    if (events) await playEvents(events, gen);
+    if (gen !== gameGen) return;
+    busy = false;
+    if (!events) { floater(tile.x, tile.y, "Can't reach there", '#ff8a8a'); sfx.miss(); }
+    afterAction();
+  } else {
+    floater(tile.x, tile.y, 'No AP left', '#ff8a8a');
   }
 }
 document.addEventListener('keydown', async (ev) => {
@@ -495,11 +567,12 @@ document.addEventListener('keydown', async (ev) => {
   else if (k === 'Enter' && hover && !busy) { audio(); await clickTile(hover); }
   else if ((k === 'e' || k === 'E') && !busy) endTurn();
   else if (!busy && selected && selected.side === 'player') {
-    if (k === 'o' || k === 'O') act(() => E.setOverwatch(g, selected));
-    if (k === 'h' || k === 'H') act(() => E.setHunker(g, selected));
-    if (k === 'l' || k === 'L') act(() => { E.toggleLantern(g, selected); sfx.lantern(); });
-    if (k === 'u' || k === 'U') act(() => E.undoMove(g, selected));
-    if (k === 'Escape') { selected = null; refresh(); }
+    const deny = (msg) => { floater(selected.x, selected.y, msg, '#ff8a8a'); sfx.miss(); };
+    if (k === 'o' || k === 'O') act(() => { if (!E.setOverwatch(g, selected)) deny(E.CLASSES[selected.cls].range <= 1 ? 'Melee: no overwatch' : 'Cannot overwatch'); });
+    if (k === 'h' || k === 'H') act(() => { if (!E.setHunker(g, selected)) deny('Hunker needs cover'); });
+    if (k === 'l' || k === 'L') act(() => { if (E.toggleLantern(g, selected)) sfx.lantern(); else deny('Revealed: locked this turn'); });
+    if (k === 'u' || k === 'U') act(() => { if (!E.undoMove(g, selected)) deny('Nothing to undo'); });
+    if (k === 'Escape') { selected = null; armed = null; refresh(); }
   }
 });
 $('btnEnd').onclick = () => { audio(); endTurn(); };
@@ -508,11 +581,15 @@ $('btnEnd').onclick = () => { audio(); endTurn(); };
 function showOverlay(html) { const o = $('overlay'); o.innerHTML = html; o.hidden = false; }
 function hideOverlay() { $('overlay').hidden = true; }
 function showMenu() {
-  screen = 'menu'; g = null; selected = null;
+  gameGen++; // F8: any in-flight enemy phase now aborts instead of
+             // calling startPlayerTurn() on the next game
+  screen = 'menu'; g = null; selected = null; busy = false; armed = null; speedFactor = 1;
+  hideBanner();
+  $('overlay').classList.add('menu');
   canvas.width = 960; canvas.height = 720;
   $('missionInfo').textContent = 'Turn-based tactics of light & darkness';
   $('objective').textContent = '🏮 Light is territory. Darkness is a weapon.';
-  $('unitCard').innerHTML = '<h2>How it works</h2><div class="blurb">Every lantern lights a binary circle of tiles. In light: +10 to hit, overwatch works. In darkness: -25, and a snuffed Shade is invisible to ranged fire — until she backstabs for 5 and her lantern flares. Every hit chance is shown, line by line, before you commit.</div>';
+  $('unitCard').innerHTML = '<h2>How it works</h2><div class="blurb">Every lantern lights a binary circle of tiles. A target in light is +10 to hit and overwatch guards lit crossings. A snuffed Shade in darkness cannot be shot at all (melee against her is -25) — until she backstabs for 6 and her lantern flares, locked lit for the rest of the turn. Every hit chance and damage number is shown, line by line, before you commit.</div>';
   $('actions').innerHTML = ''; $('forecast').hidden = true;
   $('log').innerHTML = '<div>Pick a mission. Progress and stars save locally.</div>';
   $('btnEnd').disabled = true;
@@ -529,18 +606,28 @@ function showMenu() {
   document.querySelectorAll('[data-mission]').forEach((b) => b.onclick = () => { audio(); startMission(Number(b.dataset.mission)); });
 }
 function startMission(id) {
-  g = E.newGame(id, SEED);
-  screen = 'game'; busy = false; particles = []; floaters = []; anims = [];
+  gameGen++; // F8: clean restart, always turn 1
+  const gen = gameGen;
+  g = E.newGame(id, nextSeed());
+  screen = 'game'; busy = false; armed = null; speedFactor = 1;
+  particles = []; floaters = []; anims = [];
+  $('overlay').classList.remove('menu'); hideBanner();
   canvas.width = g.w * 80; canvas.height = g.h * 80;
   selected = g.units.find((u) => u.side === 'player');
   cursor = { x: selected.x, y: selected.y }; hover = null;
   hideOverlay(); refresh();
   banner(g.mission.name.toUpperCase(), 1200);
   const teach = g.mission.teach || [];
-  if (teach.length && !SHOT) setTimeout(() => showHelp(`<h2>${g.mission.name}</h2><p>${g.mission.brief}</p><ul>${teach.map((t) => `<li>${t}</li>`).join('')}</ul>`, 'Begin'), 350);
+  // Tutorial modal once per mission, not on every replay (M7).
+  const teachKey = `ll-taught-${id}`;
+  if (teach.length && !SHOT && localStorage.getItem(teachKey) !== '1') {
+    localStorage.setItem(teachKey, '1');
+    setTimeout(() => { if (gen === gameGen) showHelp(`<h2>${g.mission.name}</h2><p>${g.mission.brief}</p><ul>${teach.map((t) => `<li>${t}</li>`).join('')}</ul>`, 'Begin'); }, 350);
+  }
 }
 function showEnd() {
   if (!g || !g.over) return;
+  hideBanner(); // M7: no banner text over the win/lose overlay
   const win = g.over.result === 'win';
   if (win) {
     sfx.win();
@@ -574,11 +661,11 @@ const HELP = `<h2>How to play LANTERN LINE</h2>
 <p><b>Light is territory.</b> Each hero carries a lantern (Keeper radius 3, others 2; towers 3). Tiles are binary: lit (warm) or dark (blue). Walls block light and sight.</p>
 <ul>
 <li><b>2 AP</b> per hero: move + act, or move twice. Attacking ends the hero — except the Shade. Undo a move before acting.</li>
-<li><b>Open forecast:</b> hover an enemy to see every modifier. Base 70–85, target in light +10, darkness −25, low cover −20, high cover −40, flank removes cover (+25 crit), long range −5/tile past 3, striking from darkness +15 and +1 damage, overwatch −15. Clamped 5–95. The roll is logged.</li>
-<li><b>Shade:</b> snuff her lantern (L). Dark + snuffed = ranged enemies cannot target her. Backstab from darkness: 5 damage, then her lantern flares.</li>
-<li><b>Overwatch (O)</b> fires on enemies moving 2+ tiles in light. <b>Hunker (H)</b> doubles cover. <b>Keeper</b> heals 4. <b>Vanguard</b> shields adjacent allies (−1 damage).</li>
+<li><b>Open forecast:</b> hover (or tap once on touch) an enemy to see every modifier before committing. Base 70–85, target in light +10, low cover −20, high cover −40, flank removes cover (+25 crit), long range −5/tile past 3, striking from darkness +15 and +1 damage, overwatch −15, Vanguard shield −1 damage. Clamped 5–95. The roll is logged. The −25 darkness line is real but narrow: every non-Shade carries a lit lantern, so only a snuffed Shade in darkness is a dark target — ranged fire cannot target her at all, and melee against her takes the −25.</li>
+<li><b>Shade:</b> snuff her lantern (L). Dark + snuffed = ranged enemies cannot target her. Backstab from darkness: 6 damage (5 + 1 darkness), then her lantern flares and cannot be re-snuffed until her next turn.</li>
+<li><b>Overwatch (O, ranged heroes)</b> fires the moment an enemy has moved 2+ tiles this turn — split moves count too — and steps through a lit tile you can shoot, even if it ends in darkness. <b>Hunker (H)</b> doubles cover and needs cover beside you. <b>Keeper</b> heals another ally for up to 4. <b>Vanguard</b> shields adjacent allies (−1 damage, shown in the forecast).</li>
 <li><b>Night Shades</b> stalk in darkness but always show ⚠ one turn before striking. Light them up or move away.</li>
-<li>Stars: finish, no hero fallen, beat par. Progress saves in your browser.</li>
+<li>Every mission has a dawn deadline, shown in the HUD and objective (Hold: keep the tower lit through the enemy phase of turn 5). Stars: finish, no hero fallen, beat par (Hold: tower never lost). Progress saves in your browser; every attempt rolls a fresh seed.</li>
 </ul>`;
 
 // ---------- settings ----------
@@ -599,17 +686,19 @@ $('btnMenu').onclick = () => showMenu();
 function stageShot(kind) {
   settings.motion = true;
   if (kind === 'menu') { showMenu(); return; }
+  // F10: honest staging. Every unit stands on a legal tile, every log line
+  // comes from a real engine action, and the win shot has no live enemies.
   if (kind === 'cover') {
     startMission(6); hideOverlay(); $('modal').hidden = true;
     const [v, r, k, s] = g.units.filter((u) => u.side === 'player');
-    Object.assign(v, { x: 4, y: 4 }); Object.assign(r, { x: 3, y: 3 });
-    Object.assign(k, { x: 5, y: 5 }); Object.assign(s, { x: 3, y: 6, lantern: true });
+    Object.assign(v, { x: 3, y: 4 }); Object.assign(r, { x: 2, y: 4 });
+    Object.assign(k, { x: 3, y: 5 }); Object.assign(s, { x: 2, y: 6, lantern: true });
     g.towers[0].owner = 'player'; g.turn = 4;
     const brute = g.units.find((u) => u.cls === 'brute');
-    Object.assign(brute, { x: 7, y: 4 });
+    Object.assign(brute, { x: 7, y: 4 }); // low cover at (6,4) between Ranger and Brute
     selected = r; hover = { x: brute.x, y: brute.y };
-    E.log(g, 'Ranger -> Brute: 85% roll 41 HIT 3');
-    E.log(g, 'Vanguard lights the tower!');
+    E.log(g, 'Vanguard lit the centre tower on turn 3.');
+    E.spendAttack(g, r, brute); // real roll: log % always equals the panel %
     refresh(); return;
   }
   if (kind === 'stealth') {
@@ -620,7 +709,7 @@ function stageShot(kind) {
     Object.assign(es, { x: 8, y: 3, telegraph: true, lantern: false });
     const v = g.units.find((u) => u.cls === 'vanguard'); Object.assign(v, { x: 2, y: 4 });
     const k = g.units.find((u) => u.cls === 'keeper'); Object.assign(k, { x: 2, y: 6 });
-    const brute = g.units.find((u) => u.cls === 'brute'); Object.assign(brute, { x: 9, y: 5 });
+    const brute = g.units.find((u) => u.cls === 'brute'); Object.assign(brute, { x: 8, y: 5 });
     const slingers = g.units.filter((u) => u.cls === 'slinger');
     Object.assign(slingers[0], { x: 8, y: 1 }); Object.assign(slingers[1], { x: 10, y: 6 });
     g.turn = 3; selected = shade;
@@ -630,20 +719,21 @@ function stageShot(kind) {
   }
   if (kind === 'tower') {
     startMission(2); hideOverlay(); $('modal').hidden = true;
-    g.towers[0].owner = 'player';
+    g.towers[0].owner = 'player'; // top tower lit, bottom tower (6,7) next
     const [v, r, s] = g.units.filter((u) => u.side === 'player');
-    Object.assign(v, { x: 5, y: 6 }); Object.assign(r, { x: 4, y: 7, overwatch: true });
-    Object.assign(s, { x: 6, y: 7 });
+    Object.assign(v, { x: 5, y: 7 }); Object.assign(r, { x: 4, y: 6, overwatch: true });
+    Object.assign(s, { x: 7, y: 7 });
     g.turn = 5; selected = v;
     E.log(g, 'One tower lit. One to go.');
     refresh(); return;
   }
   if (kind === 'win') {
     startMission(1); hideOverlay(); $('modal').hidden = true;
-    g.towers[0].owner = 'player'; g.turn = 3;
     const [v, s] = g.units.filter((u) => u.side === 'player');
     Object.assign(v, { x: 7, y: 3 }); Object.assign(s, { x: 6, y: 4, lantern: true });
-    g.kills = 2; g.over = { result: 'win', stars: 3 };
+    for (const e of g.units.filter((u) => u.side === 'enemy')) { e.alive = false; e.hp = 0; }
+    g.kills = 2; g.turn = 3;
+    E.captureTower(g, v); // real capture -> checkEnd -> win, 3 stars
     refresh(); showEnd(); return;
   }
   showMenu();
