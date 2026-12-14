@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LANTERN LINE — turn-based tactics of light and darkness</title>
+<meta name="description" content="Turn-based tactics where lantern light is territory: binary light, stealth, open hit-chance forecasts, overwatch, 6 missions.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="hud">
+  <div class="brand"><span class="flame" aria-hidden="true"></span>LANTERN&nbsp;LINE</div>
+  <div id="missionInfo" class="hudBox">—</div>
+  <div id="objective" class="hudBox objective">—</div>
+  <div class="hudBtns">
+    <button id="btnMute" title="Sound on/off (M)">🔊</button>
+    <button id="btnContrast" title="High contrast">◐</button>
+    <button id="btnMotion" title="Reduced motion">🐢</button>
+    <button id="btnHelp" title="How to play">?</button>
+    <button id="btnMenu" title="Mission select">☰</button>
+  </div>
+</header>
+
+<main id="layout">
+  <section id="boardWrap">
+    <canvas id="board" width="960" height="720" aria-label="Tactics board"></canvas>
+    <div id="banner" hidden></div>
+    <div id="overlay" hidden></div>
+  </section>
+  <aside id="side">
+    <div id="unitCard" class="card"></div>
+    <div id="forecast" class="card" hidden></div>
+    <div id="actions" class="card"></div>
+    <button id="btnEnd" class="endTurn">End Turn ⏎</button>
+    <div id="log" class="card" aria-live="polite"></div>
+    <div class="keys">Click hero → tile / enemy · Tab next hero · O overwatch · H hunker · L lantern · U undo · E end turn · Arrows+Enter keyboard</div>
+  </aside>
+</main>
+
+<div id="modal" hidden><div id="modalCard"></div></div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
