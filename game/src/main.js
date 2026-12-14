@@ -154,9 +154,11 @@ function render(now = 0) {
   const t = tileSize(), lit = cachedLight();
   paintBoardLayer(t, lit, now);
   ctx.drawImage(boardLayer, 0, 0);
-  // movement highlight + path
+  // movement highlight + path (Q2: the player's view — a concealed
+  // Night Shade's tile highlights exactly like empty floor, path too,
+  // so the highlight cannot betray her exact tile before contact)
   if (selected && selected.side === 'player' && selected.ap >= 1 && !busy && g.phase === 'player' && !g.over) {
-    const reach = E.reachable(g, selected);
+    const reach = E.reachableForPlayer(g, selected, lit); // cached light: no per-frame lightMap
     for (const node of reach.values()) {
       ctx.fillStyle = 'rgba(77,216,194,.30)';
       ctx.fillRect(node.x * t + 3, node.y * t + 3, t - 6, t - 6);
@@ -411,10 +413,18 @@ function renderActions() {
     mk(hurt ? `✚ Heal ${E.CLASSES[hurt.cls].name} +${amount}` : '✚ Heal (no ally in reach)', () => act(() => { const ev = E.heal(g, u, hurt); if (ev) { sfx.heal(); floater(hurt.x, hurt.y, `+${-ev.dmg}`, '#4dd8c2'); burst(hurt.x, hurt.y, '#4dd8c2', 14); } }),
       u.ap >= 1 && u.cooldown === 0 && !!hurt, u.cooldown ? `Cooldown ${u.cooldown}` : 'Heal another ally within 3 and line of sight for up to 4 (walls block healing)');
   }
-  mk('↩ Undo move (U)', () => act(() => E.undoMove(g, u)), !!u.undo);
+  mk('↩ Undo move (U)', () => act(() => tryUndo(u)), !!u.undo,
+    'Step back to the tile you left (blocked while another unit stands there)');
   mk('⏭ Next hero (Tab)', () => cycleHero());
 }
 function act(fn) { if (busy) return; fn(); afterAction(); }
+// Q1: a refused undo (origin tile now occupied) must say so, not fail
+// silently; the snapshot survives, so undo works once the tile frees up.
+function tryUndo(u) {
+  if (E.undoMove(g, u)) return;
+  floater(u.x, u.y, u.undo ? 'Undo blocked: tile occupied' : 'Nothing to undo', '#ff8a8a');
+  sfx.miss();
+}
 function afterAction() {
   if (selected && (!selected.alive || selected.evacuated)) selected = nextHero();
   refresh();
@@ -449,6 +459,12 @@ async function playEvents(events, gen = gameGen) {
       else { sfx.miss(); floater(ev.def.x, ev.def.y, 'MISS', '#cfd6ff'); }
       if (ev.died) { burst(ev.def.x, ev.def.y, '#ffffff', 30); floater(ev.def.x, ev.def.y, 'DOWN', '#fff'); }
       refresh(); await sleep(95);
+    } else if (ev.type === 'bump') {
+      // Q2 contact: the hero stopped beside the concealed Night Shade;
+      // she is revealed by adjacency now, so naming her is honest.
+      banner('⚠ NIGHT SHADE!', 700); sfx.snuff();
+      floater(ev.def.x, ev.def.y, '!', '#ff5252'); burst(ev.def.x, ev.def.y, '#ffb3c8', 14);
+      await sleep(200);
     } else if (ev.type === 'telegraph') {
       banner('⚠ NIGHT SHADE!', 700); sfx.snuff(); await sleep(200);
     } else if (ev.type === 'snuff') {
@@ -572,7 +588,7 @@ async function clickTile(tile, pointerType = 'mouse') {
   armed = null;
   if (selected.ap >= 1) {
     busy = true; refresh();
-    const events = E.spendMove(g, selected, tile);
+    const events = E.spendMove(g, selected, tile, { playerView: true }); // Q2: plan as seen, bump on contact
     if (events) await playEvents(events, gen);
     if (gen !== gameGen) return;
     busy = false;
@@ -617,7 +633,7 @@ document.addEventListener('keydown', async (ev) => {
     if (k === 'o' || k === 'O') act(() => { if (!E.setOverwatch(g, selected)) deny(E.CLASSES[selected.cls].range <= 1 ? 'Melee: no overwatch' : 'Cannot overwatch'); });
     if (k === 'h' || k === 'H') act(() => { if (!E.setHunker(g, selected)) deny('Hunker needs cover'); });
     if (k === 'l' || k === 'L') act(() => { if (E.toggleLantern(g, selected)) sfx.lantern(); else deny('Lantern locked this turn'); });
-    if (k === 'u' || k === 'U') act(() => { if (!E.undoMove(g, selected)) deny('Nothing to undo'); });
+    if (k === 'u' || k === 'U') act(() => tryUndo(selected)); // Q1: blocked undo says why
     if (k === 'Escape') { selected = null; armed = null; refresh(); }
   }
 });
@@ -635,7 +651,7 @@ function showMenu() {
   canvas.width = 960; canvas.height = 720;
   $('missionInfo').textContent = 'Turn-based tactics of light & darkness';
   $('objective').textContent = '🏮 Light is territory. Darkness is a weapon.';
-  $('unitCard').innerHTML = '<h2>How it works</h2><div class="blurb">Every lantern lights a binary circle of tiles. A target in light is +10 to hit and overwatch guards lit crossings. A snuffed Shade counts as darkness wherever she stands — even beside a lit lantern: attacks against her are -25, on a dark tile she cannot be shot at all, and her strike backstabs for 6, then her lantern flares, locked lit for the rest of the turn. Night Shades always telegraph ⚠ before they strike, and a hidden Night Shade is not drawn at all — her tile is unknown until she telegraphs or a hero stands beside her. Every hit chance and damage number is shown, line by line, before you commit.</div>';
+  $('unitCard').innerHTML = '<h2>How it works</h2><div class="blurb">Every lantern lights a binary circle of tiles. A target in light is +10 to hit and overwatch guards lit crossings. A snuffed Shade counts as darkness wherever she stands — even beside a lit lantern: attacks against her are -25, on a dark tile she cannot be shot at all, and her strike backstabs for 6, then her lantern flares, locked lit for the rest of the turn. Night Shades always telegraph ⚠ before they strike, and a hidden Night Shade is not drawn at all — her tile is unknown until she telegraphs or a hero stands beside her; movement highlights treat her tile as empty floor, and bumping into her stops you beside her. Every hit chance and damage number is shown, line by line, before you commit.</div>';
   $('actions').innerHTML = ''; $('forecast').hidden = true;
   $('log').innerHTML = '<div>Pick a mission. Progress and stars save locally.</div>';
   $('btnEnd').disabled = true;
@@ -667,12 +683,17 @@ function startMission(id) {
   // Tutorial modal once per mission, not on every replay (M7).
   const teachKey = `ll-taught-${id}`;
   if (teach.length && !SHOT && localStorage.getItem(teachKey) !== '1') {
-    localStorage.setItem(teachKey, '1');
-    // Never overwrite another modal (e.g. End-turn? opened in the first
-    // 350ms): wait until the screen is free, or the confirm would hang.
+    // Q3: the tutorial waits for a free screen AND the player's own
+    // phase — never another modal (End-turn? opened in the first
+    // 350ms), never mid enemy phase covering its animation, never
+    // over the win/lose overlay. Marked taught only once shown, so a
+    // mission abandoned before it appears still teaches next time.
     const tryTeach = () => {
-      if (gen !== gameGen) return;
-      if (!$('modal').hidden) { setTimeout(tryTeach, 400); return; }
+      if (gen !== gameGen || !g || g.over) return;
+      if (busy || g.phase !== 'player' || !$('modal').hidden || !$('overlay').hidden) {
+        setTimeout(tryTeach, 400); return;
+      }
+      localStorage.setItem(teachKey, '1');
       showHelp(`<h2>${g.mission.name}</h2><p>${g.mission.brief}</p><ul>${teach.map((t) => `<li>${t}</li>`).join('')}</ul>`, 'Begin');
     };
     setTimeout(tryTeach, 350);
@@ -715,11 +736,11 @@ function showHelp(body, btn = 'Close') {
 const HELP = `<h2>How to play LANTERN LINE</h2>
 <p><b>Light is territory.</b> Each hero carries a lantern (Keeper radius 3, others 2; towers 3). Tiles are binary: lit (warm) or dark (blue). Walls block light and sight.</p>
 <ul>
-<li><b>2 AP</b> per hero: move + act, or move twice. Attacking ends the hero — except the Shade. Undo a move before acting.</li>
+<li><b>2 AP</b> per hero: move + act, or move twice. Attacking ends the hero — except the Shade. Undo a move before acting (blocked while another unit stands on the tile you left).</li>
 <li><b>Open forecast:</b> hover (or tap once on touch) an enemy to see every modifier before committing. Base 70–85, target in light +10, low cover −20, high cover −40, flank removes cover (+25 crit), long range −5/tile past 3, striking from darkness +15 and +1 damage, overwatch −15, Vanguard shield −1 damage. Clamped 5–95. The roll is logged. Darkness is a status for Shades: a snuffed Shade counts as darkness wherever she stands — even beside your lit lantern, where her tile looks lit — so attacks against her take −25, and on a dark tile ranged fire cannot target her at all.</li>
 <li><b>Shade:</b> snuff her lantern (L, once per turn). Snuffed + dark tile = ranged enemies cannot target her. Snuffed anywhere, her strike is a backstab: 6 damage (5 + 1 darkness) against anyone, then her lantern flares and cannot be re-snuffed until her next turn. Lighting the lantern to reveal a Night Shade means staying lit through the enemy phase — undoing a move never restores the toggle or snuffs it again.</li>
 <li><b>Overwatch (O, ranged heroes)</b> fires the moment an enemy has moved 2+ tiles this turn — split moves count too — and steps through a lit tile you can shoot, even if it ends in darkness. <b>Hunker (H)</b> doubles cover and needs cover beside you. <b>Keeper</b> heals another ally for up to 4 within 3 tiles and line of sight — walls block healing. <b>Vanguard</b> shields adjacent allies (−1 damage, shown in the forecast).</li>
-<li><b>Night Shades</b> always show ⚠ one turn before striking — snuffed or lit, in darkness or beside your lantern. While hidden on a dark tile she is not drawn at all: her exact tile and HP are unknown until her tile is lit, a hero stands beside her, or she telegraphs. Move the target away, block her, or kill her while she telegraphs.</li>
+<li><b>Night Shades</b> always show ⚠ one turn before striking — snuffed or lit, in darkness or beside your lantern. While hidden on a dark tile she is not drawn at all: her exact tile and HP are unknown until her tile is lit, a hero stands beside her, or she telegraphs — movement highlights and path previews treat her tile as empty floor, and if your path bumps into her you stop beside her and she is revealed. Move the target away, block her, or kill her while she telegraphs.</li>
 <li>Every mission has a dawn deadline, shown in the HUD and objective (Hold: keep the tower lit through the enemy phase of turn 5). Stars: finish, no hero fallen, beat par (Hold: tower never lost). Progress saves in your browser; every attempt rolls a fresh seed.</li>
 </ul>`;
 

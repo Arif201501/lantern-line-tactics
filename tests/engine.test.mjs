@@ -601,4 +601,120 @@ test('P2/P3/P4 UI wiring (behaviour verified live in tools/ui-verify.mjs)', () =
   assert.match(main, /not drawn at all/);                               // P4 help wording
 });
 
+
+// ---- QC v4 regression tests: Q1-Q4 ----
+const noOverlap = (g) => {
+  const seen = new Set();
+  for (const u of g.units) {
+    if (!u.alive || u.evacuated) continue;
+    const k = u.x + ',' + u.y;
+    assert.ok(!seen.has(k), `two units stacked on ${k}`);
+    seen.add(k);
+  }
+};
+
+test('Q1 undo refuses an occupied origin tile, snapshot survives', () => {
+  const g = E.newGame(1, 42); // QC v4 probe, verbatim, mission 1 turn 1
+  const v = unit(g, 'vanguard'), s = unit(g, 'shade');
+  assert.deepEqual([v.x, v.y], [1, 6]);
+  assert.deepEqual([s.x, s.y], [2, 7]);
+  E.spendMove(g, v, { x: 3, y: 6 }, { playerView: true });
+  E.spendMove(g, s, { x: 1, y: 6 }, { playerView: true }); // Shade takes Vanguard's origin
+  assert.equal(E.undoMove(g, v), false);                    // refused, not stacked
+  assert.deepEqual([v.x, v.y, v.ap], [3, 6, 1]);
+  assert.deepEqual([s.x, s.y], [1, 6]);
+  assert.ok(v.undo, 'snapshot kept for a later retry');
+  assert.ok(g.log.some((l) => /Vanguard cannot step back — that tile is occupied/.test(l)));
+  noOverlap(g);
+  E.spendMove(g, s, { x: 2, y: 7 }, { playerView: true }); // occupant leaves again
+  assert.equal(E.undoMove(g, v), true);                     // same undo now works
+  assert.deepEqual([v.x, v.y, v.ap, v.movedTiles], [1, 6, 2, 0]);
+  noOverlap(g);
+});
+
+test('Q2 movement highlight treats a concealed Night Shade tile as empty', () => {
+  const setup = (eshadeX) => {
+    const g = fresh(); // mission 6, normal lanterns on
+    const v = unit(g, 'vanguard'), es = unit(g, 'eshade');
+    parkOthers(g, [v, es]);
+    for (const u of g.units) if (u !== v && u !== es) { u.alive = false; u.hp = 0; }
+    place(v, 1, 0); place(es, eshadeX, 0); es.lantern = false; es.telegraph = false;
+    return { g, v, es };
+  };
+  const { g, v, es } = setup(4); // QC v4 probe: Vanguard (1,0), concealed (4,0)
+  assert.equal(E.isConcealedFromPlayer(g, E.lightMap(g), es), true);
+  assert.equal(E.reachable(g, v).has('4,0'), false);        // engine truth: occupied
+  const view = E.reachableForPlayer(g, v);
+  assert.ok(view.has('4,0'), 'her tile highlights like empty floor');
+  assert.ok(view.has('3,0') && view.has('4,1') && view.has('5,0'));
+  // Strongest form: the whole highlight (tiles, costs, paths) is byte-
+  // identical to the board where she is simply not there.
+  const absent = setup(11);
+  const norm = (m) => [...m.entries()].sort().map(([k, n]) => [k, n.cost, n.path]);
+  assert.deepEqual(norm(view), norm(E.reachableForPlayer(absent.g, absent.v)));
+  // Planning onto her tile without the player view is still refused.
+  assert.equal(E.spendMove(g, v, { x: 4, y: 0 }), null);
+  assert.deepEqual([v.x, v.y, v.ap], [1, 0, 2]);
+});
+
+test('Q2 moving onto/through a concealed Night Shade bumps and stops beside her', () => {
+  const setup = () => {
+    const g = fresh();
+    const s = unit(g, 'shade'), es = unit(g, 'eshade');
+    parkOthers(g, [s, es]);
+    for (const u of g.units) if (u !== s && u !== es) { u.alive = false; u.hp = 0; }
+    place(s, 1, 0); s.lantern = false; s.ap = 2;            // snuffed: stays dark en route
+    place(es, 4, 0); es.lantern = false; es.telegraph = false;
+    assert.equal(E.isConcealedFromPlayer(g, E.lightMap(g), es), true);
+    return { g, s, es };
+  };
+  { // destination is her exact tile
+    const { g, s, es } = setup();
+    const events = E.spendMove(g, s, { x: 4, y: 0 }, { playerView: true });
+    assert.deepEqual([s.x, s.y, s.ap, s.movedTiles], [3, 0, 1, 2]); // stopped beside her
+    assert.deepEqual([es.x, es.y], [4, 0]);
+    assert.ok(events.some((e) => e.type === 'bump' && e.def === es));
+    assert.ok(g.log.some((l) => /Shade bumps into a Night Shade and stops at 4,1/.test(l)));
+    assert.equal(E.isConcealedFromPlayer(g, E.lightMap(g), es), false); // adjacency reveals
+    noOverlap(g);
+  }
+  { // destination beyond her: path preview crosses her tile, body cannot
+    const { g, s, es } = setup();
+    assert.deepEqual(E.reachableForPlayer(g, s).get('5,0').path,
+      [[1, 0], [2, 0], [3, 0], [4, 0], [5, 0]]);            // preview as if empty
+    const events = E.spendMove(g, s, { x: 5, y: 0 }, { playerView: true });
+    assert.deepEqual([s.x, s.y], [3, 0]);
+    assert.ok(events.some((e) => e.type === 'bump'));
+    assert.ok(!g.log.some((l) => /moves to 6,1/.test(l)), 'log must not claim the destination');
+    noOverlap(g);
+    // Undo after a bump still works and restores AP (origin is empty).
+    assert.equal(E.undoMove(g, s), true);
+    assert.deepEqual([s.x, s.y, s.ap], [1, 0, 2]);
+  }
+});
+
+test('Q4 overwatch kill exactly on the destination logs honestly', () => {
+  const g = fresh();
+  const r = unit(g, 'ranger'), b = unit(g, 'brute');
+  parkOthers(g, [r, b]);
+  place(r, 2, 0); place(b, 6, 0); b.hp = 1; b.ap = 2; b.movedTiles = 0;
+  assert.equal(E.setOverwatch(g, r), true);
+  const rolls = [0.1, 0.99]; g.rng = () => rolls.shift();  // overwatch hits, no crit
+  E.spendMove(g, b, { x: 4, y: 0 });                       // dies ON the destination
+  assert.equal(b.alive, false);
+  assert.deepEqual([b.x, b.y], [4, 0]);
+  assert.ok(g.log.some((l) => /Brute falls at 5,1 — the tile it was making for/.test(l)));
+  assert.ok(!g.log.some((l) => /never reaches 5,1/.test(l)), 'no self-contradictory log');
+});
+
+test('Q1/Q2/Q3 UI wiring (behaviour verified live in tools/ui-verify.mjs)', () => {
+  const main = readRepo('game/src/main.js');
+  assert.match(main, /Undo blocked: tile occupied/);                    // Q1 feedback
+  assert.match(main, /reachableForPlayer\(g, selected, lit\)/);              // Q2 highlight view
+  assert.match(main, /spendMove\(g, selected, tile, \{ playerView: true \}\)/); // Q2 bump move
+  assert.match(main, /bumps into her|bumping into her/);                // Q2 honest wording
+  assert.match(main, /busy \|\| g\.phase !== 'player' \|\| !\$\('modal'\)\.hidden/); // Q3 waits
+  assert.match(main, /gen !== gameGen \|\| !g \|\| g\.over/);            // Q3 not over end overlay
+});
+
 console.log(`\n${passed} tests passed`);

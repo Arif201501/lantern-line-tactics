@@ -367,6 +367,119 @@ check('P4 telegraphing Night Shade is drawn clearly again',
   !telePx.concealed && telePx.pink > 100, JSON.stringify(telePx));
 await page.screenshot({ path: '/tmp/lantern-p4-telegraph.png' });
 
+
+// ---- Q1 undo cannot stack two heroes on one tile (real clicks, mission 1) ----
+await page.evaluate(() => window.__lantern.startMission(1));
+await page.waitForTimeout(400);
+const clickTileMouse = async (x, y, wait = 650) => {
+  await page.mouse.click(...await tileCenter(x, y));
+  await page.waitForTimeout(wait);
+};
+await clickTileMouse(1, 6);            // select Vanguard
+await clickTileMouse(3, 6);            // Vanguard (1,6)->(3,6)
+await clickTileMouse(2, 7);            // select Shade
+await clickTileMouse(1, 6);            // Shade takes Vanguard's origin tile
+await clickTileMouse(3, 6);            // select Vanguard again
+await page.keyboard.press('u');        // undo must be refused, with feedback
+await page.waitForTimeout(200);
+await page.screenshot({ path: '/tmp/lantern-q1-undo-blocked.png' });
+const q1Blocked = await page.evaluate(() => {
+  const g = window.__lantern.game;
+  const v = g.units.find((u) => u.cls === 'vanguard');
+  const s = g.units.find((u) => u.cls === 'shade');
+  return { v: [v.x, v.y, v.ap], s: [s.x, s.y], undoKept: !!v.undo,
+    log: g.log.some((l) => /cannot step back — that tile is occupied/.test(l)) };
+});
+check('Q1 undo onto occupied tile refused, no stacking, feedback logged',
+  JSON.stringify(q1Blocked.v) === '[3,6,1]' && JSON.stringify(q1Blocked.s) === '[1,6]'
+  && q1Blocked.undoKept && q1Blocked.log, JSON.stringify(q1Blocked));
+await clickTileMouse(1, 6);            // select Shade
+await clickTileMouse(2, 7);            // Shade leaves the origin tile
+await clickTileMouse(3, 6);            // select Vanguard
+await page.keyboard.press('u');        // same undo now succeeds
+await page.waitForTimeout(300);
+const q1Freed = await page.evaluate(() => {
+  const v = window.__lantern.game.units.find((u) => u.cls === 'vanguard');
+  return [v.x, v.y, v.ap];
+});
+check('Q1 undo succeeds once the origin tile is free', JSON.stringify(q1Freed) === '[1,6,2]', JSON.stringify(q1Freed));
+
+// ---- Q2 highlight does not leak the concealed tile; click bumps honestly ----
+await page.evaluate(() => {
+  window.__lantern.startMission(6);
+  const g = window.__lantern.game;
+  const put = (cls, x, y, n = 0) => { const u = g.units.filter((a) => a.cls === cls)[n]; u.x = x; u.y = y; return u; };
+  put('vanguard', 1, 0); put('ranger', 0, 8); put('keeper', 1, 8); put('shade', 2, 8);
+  put('brute', 10, 8, 0); put('brute', 11, 8, 1); put('slinger', 9, 8);
+  put('eshade', 11, 0, 1);
+  const es = put('eshade', 4, 0, 0); es.telegraph = false; es.lantern = false;
+});
+await page.waitForTimeout(500);
+await page.mouse.move(...await tileCenter(0, 0));
+await page.waitForTimeout(300);
+const q2View = await page.evaluate(() => {
+  const { game: g, E } = window.__lantern;
+  const v = g.units.find((u) => u.cls === 'vanguard');
+  const es = g.units.find((u) => u.cls === 'eshade' && u.x === 4 && u.y === 0);
+  const view = E.reachableForPlayer(g, v);
+  const c = document.getElementById('board');
+  const t = c.width / g.w;
+  const d = c.getContext('2d').getImageData(4 * t, 0, t, t).data;
+  let highlighted = 0; // teal movement-highlight wash over the dark floor
+  for (let i = 0; i < d.length; i += 4) if (d[i + 1] > 60 && d[i + 1] > d[i] + 15) highlighted++;
+  return { concealed: E.isConcealedFromPlayer(g, E.lightMap(g), es),
+    has40: view.has('4,0'), has50: view.has('5,0'), has41: view.has('4,1'), highlighted };
+});
+check('Q2 concealed tile (and beyond) highlight like empty floor',
+  q2View.concealed && q2View.has40 && q2View.has50 && q2View.has41 && q2View.highlighted > 1000,
+  JSON.stringify(q2View));
+await page.screenshot({ path: '/tmp/lantern-q2-highlight.png' });
+await clickTileMouse(4, 0, 900);       // order the move onto her tile: bump
+const q2Bump = await page.evaluate(() => {
+  const { game: g, E } = window.__lantern;
+  const v = g.units.find((u) => u.cls === 'vanguard');
+  const es = g.units.find((u) => u.cls === 'eshade' && u.x === 4 && u.y === 0);
+  return { v: [v.x, v.y, v.ap], es: [es.x, es.y],
+    concealed: E.isConcealedFromPlayer(g, E.lightMap(g), es),
+    log: g.log.some((l) => /bumps into a Night Shade and stops at 4,1/.test(l)) };
+});
+check('Q2 move onto concealed tile stops beside her, revealed, no stacking',
+  JSON.stringify(q2Bump.v) === '[3,0,1]' && JSON.stringify(q2Bump.es) === '[4,0]'
+  && !q2Bump.concealed && q2Bump.log, JSON.stringify(q2Bump));
+await page.screenshot({ path: '/tmp/lantern-q2-bump.png' });
+
+// ---- Q3 tutorial never opens mid enemy phase ----
+await page.goto(`${base}/`, { waitUntil: 'load' });
+await page.evaluate(() => localStorage.clear());
+await page.reload({ waitUntil: 'load' });
+await page.waitForTimeout(500);
+await page.evaluate(() => {
+  // Same tick: start mission 1 and press E inside the 350ms teach delay.
+  document.querySelector('[data-mission="1"]').click();
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'e' }));
+});
+await page.waitForTimeout(300);
+const q3Confirm = await page.evaluate(() => document.getElementById('modalCard').textContent.slice(0, 20));
+await page.click('#mYes');             // end the turn: enemy phase begins
+let q3Bad = 0, q3Final = null;
+for (let i = 0; i < 48; i++) {
+  await page.waitForTimeout(250);
+  const st = await page.evaluate(() => {
+    const g = window.__lantern.game;
+    return { open: !document.getElementById('modal').hidden,
+      tutorial: /Click a hero, then a highlighted tile/.test(document.getElementById('modalCard').textContent),
+      phase: g.phase, turn: g.turn };
+  });
+  if (st.open && st.tutorial && (st.phase === 'enemy' || st.turn === 1)) q3Bad++;
+  if (st.open && st.tutorial) { q3Final = st; break; }
+}
+check('Q3 tutorial waits out confirm + enemy phase, opens on player turn 2',
+  /End turn\?/.test(q3Confirm) && q3Bad === 0 && !!q3Final
+  && q3Final.phase === 'player' && q3Final.turn === 2,
+  JSON.stringify({ q3Confirm, q3Bad, q3Final }));
+await page.screenshot({ path: '/tmp/lantern-q3-tutorial.png' });
+if (q3Final) await page.click('#mClose');
+
 check('no console/page errors', errors === 0, `${errors} errors`);
 await browser.close();
 server.kill();

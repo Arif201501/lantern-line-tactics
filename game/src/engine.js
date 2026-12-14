@@ -305,16 +305,21 @@ export function forecast(g, atk, def, opts = {}) {
   };
 }
 
-export function passable(g, x, y, self) {
+export function passable(g, x, y, self, opts = {}) {
   if (!inBounds(g, x, y)) return false;
   const t = tileAt(g, x, y);
   if (t === '#' || t === 'L' || t === 'H') return false;
   const u = unitAt(g, x, y);
-  return !u || u === self;
+  if (!u || u === self) return true;
+  // Q2: in the player's view a concealed Night Shade's tile is empty
+  // floor, exactly as drawn (P4). Only the display/path layer may ask
+  // for this; the real board (AI, spawning, enemy movement) never does.
+  return !!opts.concealedAsEmpty && isConcealedFromPlayer(g, opts.lit || lightMap(g), u);
 }
 
 // BFS movement: returns Map key "x,y" -> {x,y,cost,path:[[x,y],...]}
-export function reachable(g, unit, budget = CLASSES[unit.cls].move) {
+export function reachable(g, unit, budget = CLASSES[unit.cls].move, opts = {}) {
+  const view = opts.concealedAsEmpty ? { concealedAsEmpty: true, lit: opts.lit || lightMap(g) } : opts;
   const start = unit.x + ',' + unit.y;
   const seen = new Map([[start, { x: unit.x, y: unit.y, cost: 0, path: [[unit.x, unit.y]] }]]);
   let frontier = [seen.get(start)];
@@ -324,7 +329,7 @@ export function reachable(g, unit, budget = CLASSES[unit.cls].move) {
       if (cur.cost >= budget) continue;
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const x = cur.x + dx, y = cur.y + dy, k = x + ',' + y;
-        if (seen.has(k) || !passable(g, x, y, unit)) continue;
+        if (seen.has(k) || !passable(g, x, y, unit, view)) continue;
         const node = { x, y, cost: cur.cost + 1, path: [...cur.path, [x, y]] };
         seen.set(k, node); next.push(node);
       }
@@ -334,6 +339,12 @@ export function reachable(g, unit, budget = CLASSES[unit.cls].move) {
   seen.delete(start);
   return seen;
 }
+
+// Q2: what the movement highlight and path preview may show. Identical
+// to the board with the concealed Night Shade absent — her tile and the
+// tiles beyond it highlight with the same costs and paths as empty
+// floor, so the highlight cannot betray her exact tile before contact.
+export const reachableForPlayer = (g, unit, lit) => reachable(g, unit, undefined, { concealedAsEmpty: true, lit });
 
 export function log(g, msg) { g.log.push(msg); if (g.log.length > 60) g.log.shift(); }
 
@@ -404,10 +415,31 @@ export function moveUnit(g, unit, path) {
   return events;
 }
 
-export function spendMove(g, unit, dest) {
-  const reach = reachable(g, unit);
+export function spendMove(g, unit, dest, opts = {}) {
+  // Q2: a player-ordered move plans on the player's view (concealed
+  // tile = empty floor, same as the highlight). The truth is applied
+  // only on contact: if the planned path steps onto the concealed
+  // Night Shade, the hero stops on the tile beside her — now adjacent,
+  // she is revealed — instead of stacking onto her tile or passing
+  // through. Nothing before that bump reveals where she was.
+  const viewLit = opts.playerView ? lightMap(g) : null;
+  const reach = opts.playerView ? reachableForPlayer(g, unit, viewLit) : reachable(g, unit);
   const node = reach.get(dest.x + ',' + dest.y);
   if (!node || unit.ap < 1) return null;
+  let path = node.path, bumped = null;
+  if (opts.playerView) {
+    const lit = viewLit;
+    const hit = path.findIndex(([x, y], i) => {
+      if (i === 0) return false;
+      const u = unitAt(g, x, y);
+      return !!u && u !== unit && isConcealedFromPlayer(g, lit, u);
+    });
+    if (hit > 0) {
+      bumped = unitAt(g, path[hit][0], path[hit][1]);
+      path = path.slice(0, hit); // stop beside her, never on her tile
+      if (path.length < 2) return null; // unreachable in play: adjacency reveals her first
+    }
+  }
   // P1: the snapshot deliberately excludes lantern state. Undoing a move
   // must never restore the once-per-turn toggle allowance or snuff a
   // lantern that was lit after the move (its light may already have
@@ -415,16 +447,34 @@ export function spendMove(g, unit, dest) {
   // the enemy phase is the promise, undo or not.
   unit.undo = { x: unit.x, y: unit.y, ap: unit.ap, movedTiles: unit.movedTiles };
   unit.ap -= 1;
-  const events = moveUnit(g, unit, node.path);
+  const events = moveUnit(g, unit, path);
   if (events.some((e) => e.type === 'attack')) unit.undo = null; // no undo through fire
-  // N5: never claim a destination the unit did not reach alive.
-  if (unit.alive) log(g, `${CLASSES[unit.cls].name} moves to ${dest.x + 1},${dest.y + 1}.`);
-  else log(g, `${CLASSES[unit.cls].name} falls at ${unit.x + 1},${unit.y + 1} — never reaches ${dest.x + 1},${dest.y + 1}.`);
+  // N5/Q4: never claim a destination the unit did not reach alive, and
+  // never say "never reaches" about the very tile it fell on.
+  if (!unit.alive) {
+    log(g, unit.x === dest.x && unit.y === dest.y
+      ? `${CLASSES[unit.cls].name} falls at ${unit.x + 1},${unit.y + 1} — the tile it was making for.`
+      : `${CLASSES[unit.cls].name} falls at ${unit.x + 1},${unit.y + 1} — never reaches ${dest.x + 1},${dest.y + 1}.`);
+  } else if (bumped && unit.x === path[path.length - 1][0] && unit.y === path[path.length - 1][1]) {
+    events.push({ type: 'bump', unit, def: bumped });
+    log(g, `${CLASSES[unit.cls].name} bumps into a Night Shade and stops at ${unit.x + 1},${unit.y + 1}!`);
+  } else {
+    log(g, `${CLASSES[unit.cls].name} moves to ${unit.x + 1},${unit.y + 1}.`);
+  }
   checkEnd(g);
   return events;
 }
 export function undoMove(g, unit) {
   if (!unit.undo) return false;
+  // Q1: the tile the unit left may have been taken since (another hero
+  // moved onto it). Undoing onto an occupied tile would stack two
+  // units on one tile, so refuse, keep the snapshot, and say why —
+  // once the occupant moves away the same undo works again.
+  const occupant = unitAt(g, unit.undo.x, unit.undo.y);
+  if (occupant && occupant !== unit) {
+    log(g, `${CLASSES[unit.cls].name} cannot step back — that tile is occupied.`);
+    return false;
+  }
   // Position/AP/movedTiles only (P1): lantern, lanternToggled and
   // snuffLocked keep their current values, so a toggle spent after the
   // move stays spent and a lit lantern stays lit.
