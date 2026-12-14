@@ -216,7 +216,7 @@ function drawTerrain(tile, x, y, t, isLit, now) {
   } else if (tile === 'E') {
     ctx.fillStyle = 'rgba(77,216,194,.35)'; ctx.fillRect(x * t + 3, y * t + 3, t - 6, t - 6);
     ctx.fillStyle = '#bff5ea'; ctx.font = `900 ${Math.round(t * 0.3)}px system-ui`; ctx.textAlign = 'center';
-    ctx.fillText('EXIT ➜', cx, cy + t * 0.11);
+    ctx.fillText('EXIT', cx, cy + t * 0.11);
   }
 }
 
@@ -614,9 +614,12 @@ function stageShot(kind) {
     const shade = g.units.find((u) => u.cls === 'shade');
     Object.assign(shade, { x: 6, y: 4, lantern: false });
     const es = g.units.find((u) => u.cls === 'eshade');
-    Object.assign(es, { x: 8, y: 3, telegraph: true });
-    const v = g.units.find((u) => u.cls === 'vanguard'); Object.assign(v, { x: 3, y: 4 });
-    const k = g.units.find((u) => u.cls === 'keeper'); Object.assign(k, { x: 3, y: 6 });
+    Object.assign(es, { x: 8, y: 3, telegraph: true, lantern: false });
+    const v = g.units.find((u) => u.cls === 'vanguard'); Object.assign(v, { x: 2, y: 4 });
+    const k = g.units.find((u) => u.cls === 'keeper'); Object.assign(k, { x: 2, y: 6 });
+    const brute = g.units.find((u) => u.cls === 'brute'); Object.assign(brute, { x: 9, y: 5 });
+    const slingers = g.units.filter((u) => u.cls === 'slinger');
+    Object.assign(slingers[0], { x: 8, y: 1 }); Object.assign(slingers[1], { x: 10, y: 6 });
     g.turn = 3; selected = shade;
     E.log(g, 'Shade snuffs her lantern. The dark hides her.');
     E.log(g, 'A Night Shade is about to strike from the dark!');
@@ -637,7 +640,7 @@ function stageShot(kind) {
     g.towers[0].owner = 'player'; g.turn = 3;
     const [v, s] = g.units.filter((u) => u.side === 'player');
     Object.assign(v, { x: 7, y: 3 }); Object.assign(s, { x: 6, y: 4, lantern: true });
-    g.over = { result: 'win', stars: 3 };
+    g.kills = 2; g.over = { result: 'win', stars: 3 };
     refresh(); showEnd(); return;
   }
   showMenu();
