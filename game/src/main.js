@@ -174,6 +174,7 @@ function render(now = 0) {
   if (selected && selected.ap >= 1 && !busy && g.phase === 'player') {
     for (const u of g.units) {
       if (u.side !== 'enemy' || !u.alive) continue;
+      if (E.isConcealedFromPlayer(g, lit, u)) continue; // P4: no ring on an unknown tile
       if (!E.forecast(g, selected, u, { lit }).ok) continue;
       const [cx, cy] = center(u.x, u.y);
       ctx.beginPath(); ctx.arc(cx, cy, t * 0.46, 0, Math.PI * 2);
@@ -260,13 +261,17 @@ function drawTerrain(tile, x, y, t, isLit, now) {
 }
 
 function drawUnit(u, t, lit, now) {
+  // P4: a hidden Night Shade is not drawn at all — no glyph, no HP bar,
+  // no exact tile to block or melee by sight. She appears when her tile
+  // is lit, a hero stands beside her, or she telegraphs (⚠ stays loud).
+  if (E.isConcealedFromPlayer(g, lit, u)) return;
   const c = E.CLASSES[u.cls];
   let [cx, cy] = center(u.x, u.y);
   const anim = anims.find((a) => a.unit === u);
   if (anim) { cx = anim.x; cy = anim.y; }
   const hidden = E.isHidden(g, lit, u);
   const r = t * 0.34;
-  ctx.globalAlpha = hidden ? (u.side === 'player' ? 0.55 : 0.28) : 1;
+  ctx.globalAlpha = hidden ? 0.55 : 1; // only the player's own hidden Shade reaches here
   if (u.lantern) {
     const grad = ctx.createRadialGradient(cx, cy, 2, cx, cy, t * 1.15);
     grad.addColorStop(0, 'rgba(255,205,110,.65)'); grad.addColorStop(1, 'rgba(255,150,50,0)');
@@ -333,7 +338,7 @@ function refresh() {
 }
 function renderUnitCard() {
   const u = selected;
-  if (!u) { $('unitCard').innerHTML = '<h2>Select a hero</h2><div class="blurb">Gold shapes are yours. Pink shapes are the dark. Lit tiles are warm; dark tiles hide Shades.</div>'; return; }
+  if (!u || (g && E.isConcealedFromPlayer(g, E.lightMap(g), u))) { $('unitCard').innerHTML = '<h2>Select a hero</h2><div class="blurb">Gold shapes are yours. Pink shapes are the dark. Lit tiles are warm; dark tiles hide Shades — a hidden Night Shade is not drawn at all until she telegraphs.</div>'; return; }
   const c = E.CLASSES[u.cls], lit = E.lightMap(g);
   const state = [
     E.isShade(u) && !u.lantern ? '🌑 snuffed (counts as darkness)' : E.isLit(lit, g, u.x, u.y) ? '☀ in light' : '🌑 in darkness',
@@ -352,17 +357,25 @@ function renderForecast() {
   if (!selected || selected.side !== 'player' || !hover || busy) { box.hidden = true; return; }
   const target = E.unitAt(g, hover.x, hover.y);
   if (!target || target.side !== 'enemy') { box.hidden = true; return; }
+  if (E.isConcealedFromPlayer(g, E.lightMap(g), target)) { box.hidden = true; return; } // P4: hovering must not reveal her tile
   const f = E.forecast(g, selected, target);
   box.hidden = false;
   if (!f.ok) { box.innerHTML = `<h3>${E.CLASSES[selected.cls].name} → ${E.CLASSES[target.cls].name}</h3><div class="bad">✖ ${f.reason}</div>`; return; }
   const armedHere = armed && armed.atkId === selected.id && armed.defId === target.id;
+  // P2: never invite a strike the hero cannot make. At AP 0 (e.g. just
+  // after attacking, as in the cover screenshot) the panel still shows
+  // the honest numbers, but says so instead of "click to strike".
+  const canStrike = selected.ap >= 1 && g.phase === 'player' && !g.over;
+  const cta = !canStrike
+    ? (selected.ap < 1 ? 'No AP left — this hero cannot strike this turn.' : 'Cannot strike right now.')
+    : armedHere ? 'Tap the enemy again to strike.' : 'Click / tap the enemy to strike.';
   box.innerHTML = `<h3>${E.CLASSES[selected.cls].name} → ${E.CLASSES[target.cls].name}${f.backstab ? ' 🗡 BACKSTAB' : ''}</h3>
     <table>${f.lines.map((l) => `<tr><td>${l.label}${l.crit ? ` (+${l.crit} crit)` : ''}</td><td>${l.val > 0 ? '+' : ''}${l.val}</td></tr>`).join('')}
     <tr class="total"><td>HIT CHANCE</td><td>${f.hit}%</td></tr>
     ${f.shielded ? '<tr><td>Vanguard shield</td><td>-1 dmg</td></tr>' : ''}
     <tr><td>Damage / Crit ${f.crit}%</td><td>${f.dmg} / ${f.critDmg}</td></tr>
     <tr><td>Target HP</td><td>${target.hp}/${target.maxHp}${f.dmg >= target.hp ? ' ☠ lethal' : ''}</td></tr></table>
-    <div class="blurb">${armedHere ? 'Tap the enemy again to strike.' : 'Click / tap the enemy to strike.'} No hidden modifiers — ever.</div>`;
+    <div class="blurb">${cta} No hidden modifiers — ever.</div>`;
 }
 function renderActions() {
   const box = $('actions'); box.innerHTML = '';
@@ -485,14 +498,24 @@ async function endTurn() {
   if (g.over) showEnd();
 }
 
+// P3: while any modal is open, game keyboard shortcuts are dead (see the
+// keydown guard). Escape closes Help / cancels the confirm; Tab is trapped
+// among the modal's own buttons so Enter cannot fire a button behind it.
+let modalResolve = null; // confirmModal's resolver while it is open
+function closeModal(value) {
+  $('modal').hidden = true;
+  if (modalResolve) { const r = modalResolve; modalResolve = null; r(value); }
+}
 function confirmModal(text) {
   return new Promise((resolve) => {
     const m = $('modal'), card = $('modalCard');
     card.innerHTML = `<h2>End turn?</h2><p>${text}</p>
       <div style="display:flex;gap:.5rem"><button class="primary" id="mYes">End turn</button><button id="mNo">Keep playing</button></div>`;
+    modalResolve = resolve;
     m.hidden = false;
-    $('mYes').onclick = () => { m.hidden = true; resolve(true); };
-    $('mNo').onclick = () => { m.hidden = true; resolve(false); };
+    $('mYes').onclick = () => closeModal(true);
+    $('mNo').onclick = () => closeModal(false);
+    $('mNo').focus(); // safe default: Enter keeps playing
   });
 }
 
@@ -515,7 +538,11 @@ canvas.addEventListener('pointerdown', async (ev) => {
 async function clickTile(tile, pointerType = 'mouse') {
   const gen = gameGen;
   if (g.phase !== 'player' || g.over) return;
-  const clicked = E.unitAt(g, tile.x, tile.y);
+  const clickedRaw = E.unitAt(g, tile.x, tile.y);
+  // P4: a concealed Night Shade cannot be clicked, selected or struck by
+  // probing her tile; the click behaves as if the tile were empty (the
+  // move simply cannot path onto an occupied tile).
+  const clicked = clickedRaw && E.isConcealedFromPlayer(g, E.lightMap(g), clickedRaw) ? null : clickedRaw;
   if (clicked && clicked.side === 'player') { selected = clicked; armed = null; sfx.select(); refresh(); return; }
   if (!selected || selected.side !== 'player') { if (clicked) { selected = clicked; armed = null; refresh(); } return; }
   if (clicked && clicked.side === 'enemy') {
@@ -556,9 +583,26 @@ async function clickTile(tile, pointerType = 'mouse') {
   }
 }
 document.addEventListener('keydown', async (ev) => {
+  // P3: a modal is modal for the keyboard too. O/E/L/U/Tab/arrows/Enter
+  // must not act on the game behind Help, the tutorial or End-turn?.
+  // Only the modal's own controls work: Escape, Tab among its buttons,
+  // and native Enter/Space on the focused button.
+  if (!$('modal').hidden) {
+    if (ev.key === 'Escape') { ev.preventDefault(); closeModal(false); }
+    else if (ev.key === 'Tab') {
+      ev.preventDefault();
+      const btns = [...$('modalCard').querySelectorAll('button:not(:disabled)')];
+      if (btns.length) {
+        const i = btns.indexOf(document.activeElement);
+        btns[(i + (ev.shiftKey ? -1 : 1) + btns.length) % btns.length].focus();
+      }
+    }
+    return;
+  }
   if (busy && ev.key === ' ') { speedFactor = 3.2; return; }
   if (ev.key === 'm' || ev.key === 'M') { toggleMute(); return; }
   if (!g || screen !== 'game') return;
+  if (!$('overlay').hidden) return; // win/lose overlay: no game keys behind it either
   const k = ev.key;
   if (k === 'Tab') { ev.preventDefault(); cycleHero(); }
   else if (k.startsWith('Arrow') || 'wasd'.includes(k.toLowerCase()) && k.length === 1) {
@@ -591,7 +635,7 @@ function showMenu() {
   canvas.width = 960; canvas.height = 720;
   $('missionInfo').textContent = 'Turn-based tactics of light & darkness';
   $('objective').textContent = '🏮 Light is territory. Darkness is a weapon.';
-  $('unitCard').innerHTML = '<h2>How it works</h2><div class="blurb">Every lantern lights a binary circle of tiles. A target in light is +10 to hit and overwatch guards lit crossings. A snuffed Shade counts as darkness wherever she stands — even beside a lit lantern: attacks against her are -25, on a dark tile she cannot be shot at all, and her strike backstabs for 6, then her lantern flares, locked lit for the rest of the turn. Night Shades always telegraph ⚠ before they strike. Every hit chance and damage number is shown, line by line, before you commit.</div>';
+  $('unitCard').innerHTML = '<h2>How it works</h2><div class="blurb">Every lantern lights a binary circle of tiles. A target in light is +10 to hit and overwatch guards lit crossings. A snuffed Shade counts as darkness wherever she stands — even beside a lit lantern: attacks against her are -25, on a dark tile she cannot be shot at all, and her strike backstabs for 6, then her lantern flares, locked lit for the rest of the turn. Night Shades always telegraph ⚠ before they strike, and a hidden Night Shade is not drawn at all — her tile is unknown until she telegraphs or a hero stands beside her. Every hit chance and damage number is shown, line by line, before you commit.</div>';
   $('actions').innerHTML = ''; $('forecast').hidden = true;
   $('log').innerHTML = '<div>Pick a mission. Progress and stars save locally.</div>';
   $('btnEnd').disabled = true;
@@ -624,7 +668,14 @@ function startMission(id) {
   const teachKey = `ll-taught-${id}`;
   if (teach.length && !SHOT && localStorage.getItem(teachKey) !== '1') {
     localStorage.setItem(teachKey, '1');
-    setTimeout(() => { if (gen === gameGen) showHelp(`<h2>${g.mission.name}</h2><p>${g.mission.brief}</p><ul>${teach.map((t) => `<li>${t}</li>`).join('')}</ul>`, 'Begin'); }, 350);
+    // Never overwrite another modal (e.g. End-turn? opened in the first
+    // 350ms): wait until the screen is free, or the confirm would hang.
+    const tryTeach = () => {
+      if (gen !== gameGen) return;
+      if (!$('modal').hidden) { setTimeout(tryTeach, 400); return; }
+      showHelp(`<h2>${g.mission.name}</h2><p>${g.mission.brief}</p><ul>${teach.map((t) => `<li>${t}</li>`).join('')}</ul>`, 'Begin');
+    };
+    setTimeout(tryTeach, 350);
   }
 }
 function showEnd() {
@@ -656,17 +707,19 @@ function showEnd() {
 function showHelp(body, btn = 'Close') {
   const m = $('modal'), card = $('modalCard');
   card.innerHTML = `${body}<button class="primary" id="mClose">${btn}</button>`;
+  modalResolve = null;
   m.hidden = false;
-  $('mClose').onclick = () => { m.hidden = true; };
+  $('mClose').onclick = () => closeModal(false);
+  $('mClose').focus();
 }
 const HELP = `<h2>How to play LANTERN LINE</h2>
 <p><b>Light is territory.</b> Each hero carries a lantern (Keeper radius 3, others 2; towers 3). Tiles are binary: lit (warm) or dark (blue). Walls block light and sight.</p>
 <ul>
 <li><b>2 AP</b> per hero: move + act, or move twice. Attacking ends the hero — except the Shade. Undo a move before acting.</li>
 <li><b>Open forecast:</b> hover (or tap once on touch) an enemy to see every modifier before committing. Base 70–85, target in light +10, low cover −20, high cover −40, flank removes cover (+25 crit), long range −5/tile past 3, striking from darkness +15 and +1 damage, overwatch −15, Vanguard shield −1 damage. Clamped 5–95. The roll is logged. Darkness is a status for Shades: a snuffed Shade counts as darkness wherever she stands — even beside your lit lantern, where her tile looks lit — so attacks against her take −25, and on a dark tile ranged fire cannot target her at all.</li>
-<li><b>Shade:</b> snuff her lantern (L, once per turn). Snuffed + dark tile = ranged enemies cannot target her. Snuffed anywhere, her strike is a backstab: 6 damage (5 + 1 darkness) against anyone, then her lantern flares and cannot be re-snuffed until her next turn.</li>
+<li><b>Shade:</b> snuff her lantern (L, once per turn). Snuffed + dark tile = ranged enemies cannot target her. Snuffed anywhere, her strike is a backstab: 6 damage (5 + 1 darkness) against anyone, then her lantern flares and cannot be re-snuffed until her next turn. Lighting the lantern to reveal a Night Shade means staying lit through the enemy phase — undoing a move never restores the toggle or snuffs it again.</li>
 <li><b>Overwatch (O, ranged heroes)</b> fires the moment an enemy has moved 2+ tiles this turn — split moves count too — and steps through a lit tile you can shoot, even if it ends in darkness. <b>Hunker (H)</b> doubles cover and needs cover beside you. <b>Keeper</b> heals another ally for up to 4 within 3 tiles and line of sight — walls block healing. <b>Vanguard</b> shields adjacent allies (−1 damage, shown in the forecast).</li>
-<li><b>Night Shades</b> always show ⚠ one turn before striking — snuffed or lit, in darkness or beside your lantern. Move the target away, block her, or kill her while she telegraphs.</li>
+<li><b>Night Shades</b> always show ⚠ one turn before striking — snuffed or lit, in darkness or beside your lantern. While hidden on a dark tile she is not drawn at all: her exact tile and HP are unknown until her tile is lit, a hero stands beside her, or she telegraphs. Move the target away, block her, or kill her while she telegraphs.</li>
 <li>Every mission has a dawn deadline, shown in the HUD and objective (Hold: keep the tower lit through the enemy phase of turn 5). Stars: finish, no hero fallen, beat par (Hold: tower never lost). Progress saves in your browser; every attempt rolls a fresh seed.</li>
 </ul>`;
 

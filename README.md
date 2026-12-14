@@ -13,7 +13,10 @@ darkness wherever she stands: attacks against her are −25 (melee included),
 on a dark tile ranged fire cannot target her at all, and her strike
 backstabs for 6 (5 + 1 darkness) against anyone before her lantern flares,
 locked lit for the rest of the turn. The lantern toggles once per turn, so
-lighting it to help a forecast means staying lit through the enemy phase.
+lighting it to help a forecast means staying lit through the enemy phase —
+undoing a move never restores the toggle. A hidden Night Shade is not drawn
+at all: her exact tile and HP stay unknown until her tile is lit, a hero
+stands beside her, or she telegraphs.
 Capture lantern towers to move the light itself across the map — enemies
 retake them, too.
 

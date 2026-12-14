@@ -215,6 +215,15 @@ export const isLit = (lit, g, x, y) => lit[idx(g, x, y)];
 export function isHidden(g, lit, u) {
   return isShade(u) && !u.lantern && !isLit(lit, g, u.x, u.y) && !u.telegraph;
 }
+// P4: what the player may know. A hidden enemy is not drawn, hovered or
+// clicked at all — her exact tile is unknown — mirroring the AI's blindness
+// to a hidden player Shade (M6). Two honest exceptions, same as the AI's:
+// a hero standing beside her knows she is there, and a telegraphing Night
+// Shade is revealed by her warning (isHidden is false while telegraphing).
+export function isConcealedFromPlayer(g, lit, u) {
+  if (u.side !== 'enemy' || !isHidden(g, lit, u)) return false;
+  return !g.units.some((h) => h.side === 'player' && h.alive && !h.evacuated && dist(h, u) <= 1);
+}
 
 // Cover: the tile next to the target, stepped toward the attacker along the
 // shot line. Cover only counts from that direction; cover elsewhere = flanked.
@@ -399,7 +408,12 @@ export function spendMove(g, unit, dest) {
   const reach = reachable(g, unit);
   const node = reach.get(dest.x + ',' + dest.y);
   if (!node || unit.ap < 1) return null;
-  unit.undo = { x: unit.x, y: unit.y, ap: unit.ap, lantern: unit.lantern, lanternToggled: unit.lanternToggled, movedTiles: unit.movedTiles };
+  // P1: the snapshot deliberately excludes lantern state. Undoing a move
+  // must never restore the once-per-turn toggle allowance or snuff a
+  // lantern that was lit after the move (its light may already have
+  // revealed a Night Shade for a teammate's shot): staying lit through
+  // the enemy phase is the promise, undo or not.
+  unit.undo = { x: unit.x, y: unit.y, ap: unit.ap, movedTiles: unit.movedTiles };
   unit.ap -= 1;
   const events = moveUnit(g, unit, node.path);
   if (events.some((e) => e.type === 'attack')) unit.undo = null; // no undo through fire
@@ -411,8 +425,10 @@ export function spendMove(g, unit, dest) {
 }
 export function undoMove(g, unit) {
   if (!unit.undo) return false;
+  // Position/AP/movedTiles only (P1): lantern, lanternToggled and
+  // snuffLocked keep their current values, so a toggle spent after the
+  // move stays spent and a lit lantern stays lit.
   unit.x = unit.undo.x; unit.y = unit.undo.y; unit.ap = unit.undo.ap;
-  unit.lantern = unit.undo.lantern; unit.lanternToggled = !!unit.undo.lanternToggled;
   unit.movedTiles = unit.undo.movedTiles;
   unit.undo = null;
   log(g, `${CLASSES[unit.cls].name} steps back (undo).`);

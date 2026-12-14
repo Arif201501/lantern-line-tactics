@@ -57,6 +57,10 @@ for (const [name, shot] of shots) {
     const logPct = info.log.join(' ').match(/Ranger -> Brute: (\d+)%/)?.[1];
     const panelPct = info.forecast.match(/HIT CHANCE\s*(\d+)%/)?.[1];
     check('F10 cover: log % equals forecast panel %', !!logPct && logPct === panelPct, `log ${logPct}% panel ${panelPct}%`);
+    // P2: the Ranger already attacked (AP 0) in this shot, so the panel
+    // must not invite another strike.
+    check('P2 cover: AP0 panel says No AP left, never click/tap to strike',
+      /No AP left/.test(info.forecast) && !/to strike/.test(info.forecast), info.forecast.slice(-90));
   }
   if (shot === 'win') {
     check('F10 win: no live enemies, overlay says enemies down: 2',
@@ -210,6 +214,158 @@ const seeds = await page.evaluate(async () => {
 });
 check('M7 tutorial modal shows first time only', tut1 && !seeds.modalAgain);
 check('M5 replay rolls a fresh seed', seeds.s1 !== seeds.s2, `${seeds.s1} -> ${seeds.s2}`);
+
+// ---- P3 keyboard is dead behind Help and End-turn? modals ----
+await page.goto(`${base}/?seed=20261214`, { waitUntil: 'load' });
+await page.evaluate(() => {
+  localStorage.clear(); localStorage.setItem('lantern-line-unlocked', '6');
+  for (let i = 1; i <= 6; i++) localStorage.setItem(`ll-taught-${i}`, '1');
+});
+await page.reload({ waitUntil: 'load' });
+await page.waitForTimeout(500);
+await page.evaluate(async () => {
+  window.__lantern.startMission(2);
+  const r = window.__lantern.game.units.find((u) => u.cls === 'ranger');
+  await window.__lantern.clickTile({ x: r.x, y: r.y }); // select the Ranger
+});
+await page.waitForTimeout(400);
+await page.click('#btnHelp');
+await page.waitForTimeout(250);
+await page.screenshot({ path: '/tmp/lantern-p3-help.png' });
+for (const k of ['o', 'e', 'l', 'u', 'h', 'Tab', 'ArrowRight', 'm']) await page.keyboard.press(k);
+await page.waitForTimeout(250);
+const behindHelp = await page.evaluate(() => {
+  const g = window.__lantern.game;
+  const r = g.units.find((u) => u.cls === 'ranger');
+  return {
+    modalOpen: !document.getElementById('modal').hidden,
+    modalText: document.getElementById('modalCard').textContent.slice(0, 40),
+    ap: r.ap, overwatch: r.overwatch, turn: g.turn, phase: g.phase,
+    mute: document.getElementById('btnMute').textContent,
+  };
+});
+check('P3 O/E/etc do nothing behind Help modal',
+  behindHelp.modalOpen && /How to play/.test(behindHelp.modalText)
+  && behindHelp.ap === 2 && !behindHelp.overwatch && behindHelp.turn === 1
+  && behindHelp.phase === 'player' && behindHelp.mute === '🔊', JSON.stringify(behindHelp));
+await page.keyboard.press('Escape');
+await page.waitForTimeout(200);
+check('P3 Escape closes Help', await page.evaluate(() => document.getElementById('modal').hidden));
+await page.keyboard.press('e'); // AP left -> End turn? confirm modal
+await page.waitForTimeout(350);
+for (const k of ['o', 'e', 'Tab']) await page.keyboard.press(k);
+await page.waitForTimeout(250);
+const behindConfirm = await page.evaluate(() => {
+  const g = window.__lantern.game;
+  const r = g.units.find((u) => u.cls === 'ranger');
+  return {
+    modalOpen: !document.getElementById('modal').hidden,
+    modalText: document.getElementById('modalCard').textContent.slice(0, 20),
+    ap: r.ap, overwatch: r.overwatch, turn: g.turn,
+  };
+});
+check('P3 O/E do nothing behind End-turn? modal',
+  behindConfirm.modalOpen && /End turn\?/.test(behindConfirm.modalText)
+  && behindConfirm.ap === 2 && !behindConfirm.overwatch && behindConfirm.turn === 1,
+  JSON.stringify(behindConfirm));
+await page.keyboard.press('Escape'); // cancels the confirm, turn does not end
+await page.waitForTimeout(250);
+await page.keyboard.press('o'); // keyboard works again once modal is gone
+await page.waitForTimeout(250);
+const afterModal = await page.evaluate(() => {
+  const g = window.__lantern.game;
+  const r = g.units.find((u) => u.cls === 'ranger');
+  return { modalHidden: document.getElementById('modal').hidden, turn: g.turn, ap: r.ap, overwatch: r.overwatch };
+});
+check('P3 Escape cancels confirm; O works after modal closes',
+  afterModal.modalHidden && afterModal.turn === 1 && afterModal.overwatch && afterModal.ap === 0,
+  JSON.stringify(afterModal));
+
+// ---- P2 forecast panel at AP 0 never invites a strike ----
+await page.evaluate(() => {
+  window.__lantern.startMission(1);
+  const g = window.__lantern.game;
+  const v = g.units.find((u) => u.cls === 'vanguard');
+  const b = g.units.find((u) => u.cls === 'brute');
+  v.x = b.x - 1; v.y = b.y; v.ap = 0; // selected hero, in range, no AP
+});
+await page.waitForTimeout(400);
+const tileCenter = async (x, y) => page.evaluate(([tx, ty]) => {
+  const r = document.getElementById('board').getBoundingClientRect();
+  const g = window.__lantern.game;
+  return [r.left + (tx + 0.5) * r.width / g.w, r.top + (ty + 0.5) * r.height / g.h];
+}, [x, y]);
+const brutePos = await page.evaluate(() => {
+  const b = window.__lantern.game.units.find((u) => u.cls === 'brute');
+  return [b.x, b.y];
+});
+await page.mouse.move(...await tileCenter(...brutePos));
+await page.waitForTimeout(250);
+const ap0Panel = await page.evaluate(() => document.getElementById('forecast').textContent);
+check('P2 AP0 hover panel: numbers shown, No AP left, no strike invite',
+  /HIT CHANCE/.test(ap0Panel) && /No AP left/.test(ap0Panel) && !/to strike/.test(ap0Panel),
+  ap0Panel.slice(-90));
+await page.screenshot({ path: '/tmp/lantern-p2-ap0.png' });
+await page.evaluate(() => { window.__lantern.game.units.find((u) => u.cls === 'vanguard').ap = 2; });
+await page.mouse.move(...await tileCenter(brutePos[0] - 2, brutePos[1]));
+await page.mouse.move(...await tileCenter(...brutePos));
+await page.waitForTimeout(250);
+const ap2Panel = await page.evaluate(() => document.getElementById('forecast').textContent);
+check('P2 AP2 hover panel invites the strike again', /Click \/ tap the enemy to strike/.test(ap2Panel));
+
+// ---- P4 hidden Night Shade: no glyph/HP pixels, no hover/click leak ----
+await page.evaluate(() => {
+  window.__lantern.startMission(6);
+  const g = window.__lantern.game;
+  const put = (cls, x, y, n = 0) => { const u = g.units.filter((a) => a.cls === cls)[n]; u.x = x; u.y = y; return u; };
+  put('vanguard', 0, 8); put('ranger', 1, 8); put('keeper', 2, 8); put('shade', 3, 8);
+  put('brute', 10, 8, 0); put('brute', 11, 8, 1); put('slinger', 9, 8);
+  put('eshade', 11, 0, 1);
+  const es = put('eshade', 8, 0, 0); es.telegraph = false; es.lantern = false;
+});
+await page.waitForTimeout(500);
+const tilePixels = async (x, y) => page.evaluate(([tx, ty]) => {
+  const c = document.getElementById('board');
+  const g = window.__lantern.game;
+  const t = c.width / g.w;
+  const d = c.getContext('2d').getImageData(tx * t, ty * t, t, t).data;
+  let pink = 0, teal = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i] > 90 && d[i] > d[i + 2] + 20) pink++;        // enemy glyph/stroke
+    if (d[i + 1] > 150 && d[i] < 120) teal++;              // HP bar
+  }
+  const { E } = window.__lantern;
+  const es = g.units.find((u) => u.cls === 'eshade' && u.x === tx && u.y === ty);
+  return { pink, teal, hidden: E.isHidden(g, E.lightMap(g), es), concealed: E.isConcealedFromPlayer(g, E.lightMap(g), es) };
+}, [x, y]);
+const hiddenPx = await tilePixels(8, 0);
+check('P4 hidden Night Shade draws no glyph and no HP bar',
+  hiddenPx.hidden && hiddenPx.concealed && hiddenPx.pink === 0 && hiddenPx.teal === 0,
+  JSON.stringify(hiddenPx));
+await page.screenshot({ path: '/tmp/lantern-p4-hidden.png' });
+await page.mouse.move(...await tileCenter(8, 0));
+await page.waitForTimeout(250);
+const hoverLeak = await page.evaluate(async () => {
+  const forecastHidden = document.getElementById('forecast').hidden;
+  await window.__lantern.clickTile({ x: 8, y: 0 }); // probing click
+  return {
+    forecastHidden,
+    card: document.getElementById('unitCard').textContent.slice(0, 30),
+    attacks: window.__lantern.game.log.filter((l) => l.includes('-> Night Shade')).length,
+  };
+});
+check('P4 hover shows no forecast and probing click reveals nothing',
+  hoverLeak.forecastHidden && !/Night Shade/.test(hoverLeak.card) && hoverLeak.attacks === 0,
+  JSON.stringify(hoverLeak));
+await page.evaluate(() => {
+  const es = window.__lantern.game.units.find((u) => u.cls === 'eshade' && u.x === 8 && u.y === 0);
+  es.telegraph = true;
+});
+await page.waitForTimeout(1400); // let the probing floater fade
+const telePx = await tilePixels(8, 0);
+check('P4 telegraphing Night Shade is drawn clearly again',
+  !telePx.concealed && telePx.pink > 100, JSON.stringify(telePx));
+await page.screenshot({ path: '/tmp/lantern-p4-telegraph.png' });
 
 check('no console/page errors', errors === 0, `${errors} errors`);
 await browser.close();

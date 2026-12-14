@@ -329,8 +329,10 @@ test('M5 fresh seed per start unless pinned; M7 undo/hunker/overwatch guards', (
   E.toggleLantern(g, s);                    // light it after moving
   assert.equal(s.lantern, true);
   assert.equal(E.undoMove(g, s), true);
-  assert.equal(s.lantern, false);           // undo restores the lantern too
-  assert.equal(s.lanternToggled, false);    // ...and the once-per-turn allowance (N6)
+  assert.deepEqual([s.x, s.y], [1, 0]);     // position/AP still undo (M7)
+  assert.equal(s.ap, 2);
+  assert.equal(s.lantern, true);            // P1: undo does NOT snuff it again
+  assert.equal(s.lanternToggled, true);     // P1: toggle allowance stays spent
   assert.equal(s.movedTiles, 0);
   const v = unit(g, 'vanguard'); place(v, 0, 0); v.ap = 2;
   assert.equal(E.setHunker(g, v), false);   // open ground: no cover to double
@@ -517,6 +519,86 @@ test('N6 lantern toggle is once per turn, reveal lock still holds', () => {
   assert.equal(E.toggleLantern(g, s), true);
   assert.equal(s.lantern, false);
   assert.equal(E.toggleLantern(g, s), false);
+});
+
+// ---- QC v3 regression tests: P1-P4 ----
+test('P1 undo after a revealing toggle keeps lantern lit + toggle spent', () => {
+  const g = fresh(); // mission 6, normal lanterns ON (QC v3 probe, verbatim)
+  const s = unit(g, 'shade'), r = unit(g, 'ranger'), es = unit(g, 'eshade');
+  parkOthers(g, [s, r, es]);
+  place(r, 1, 0); place(s, 2, 0); place(es, 6, 0);
+  s.ap = 2; r.ap = 2;
+  assert.equal(E.isHidden(g, E.lightMap(g), es), true);
+  assert.equal(E.forecast(g, r, es).ok, false);        // Hidden in darkness
+  E.spendMove(g, s, { x: 4, y: 0 });                   // snuffed move (2,0)->(4,0)
+  assert.equal(E.toggleLantern(g, s), true);           // light it: reveals the Night Shade
+  const f = E.forecast(g, r, es);
+  assert.equal(f.ok, true);
+  assert.equal(f.hit, 40);                             // 75 -25 snuffed -10 distance
+  E.spendAttack(g, r, es);                             // teammate spends the reveal
+  assert.equal(E.undoMove(g, s), true);                // undo the move...
+  assert.deepEqual([s.x, s.y], [2, 0]);
+  assert.equal(s.ap, 2);
+  assert.equal(s.lantern, true);                       // ...but she stays lit
+  assert.equal(s.lanternToggled, true);                // ...and the toggle stays spent
+  assert.equal(E.toggleLantern(g, s), false);          // no second toggle this turn
+  assert.equal(s.lantern, true);
+  // Mirror image: snuffing after a move is not undone either.
+  const g2 = fresh();
+  const s2 = unit(g2, 'shade'); parkOthers(g2, [s2]);
+  place(s2, 1, 0); s2.lantern = true; s2.ap = 2;
+  E.spendMove(g2, s2, { x: 2, y: 0 });
+  assert.equal(E.toggleLantern(g2, s2), true);         // snuff after moving
+  assert.equal(E.undoMove(g2, s2), true);
+  assert.equal(s2.lantern, false);
+  assert.equal(s2.lanternToggled, true);
+  assert.equal(E.toggleLantern(g2, s2), false);
+  // Plain undo without a toggle is unchanged (M7).
+  const g3 = fresh();
+  const v3 = unit(g3, 'vanguard'); parkOthers(g3, [v3]);
+  place(v3, 1, 0); v3.ap = 2;
+  E.spendMove(g3, v3, { x: 3, y: 0 });
+  assert.equal(E.undoMove(g3, v3), true);
+  assert.deepEqual([v3.x, v3.y, v3.ap, v3.movedTiles], [1, 0, 2, 0]);
+});
+
+test('P4 hidden Night Shade is concealed; telegraph/adjacent/lit reveal her', () => {
+  const g = fresh();
+  const es = unit(g, 'eshade'), v = unit(g, 'vanguard'), s = unit(g, 'shade');
+  parkOthers(g, [es, v, s]);
+  place(v, 1, 0); place(s, 2, 0); place(es, 8, 0);     // dark tile, far from heroes
+  let lit = E.lightMap(g);
+  assert.equal(E.isHidden(g, lit, es), true);
+  assert.equal(E.isConcealedFromPlayer(g, lit, es), true);  // not drawn/hovered/clicked
+  es.telegraph = true;                                      // warning reveals her
+  lit = E.lightMap(g);
+  assert.equal(E.isConcealedFromPlayer(g, lit, es), false);
+  es.telegraph = false;
+  place(s, 7, 0);                                           // hero beside her knows
+  lit = E.lightMap(g);
+  assert.equal(E.isHidden(g, lit, es), true);               // still hidden status...
+  assert.equal(E.isConcealedFromPlayer(g, lit, es), false); // ...but known adjacent
+  place(s, 2, 0); place(v, 6, 0);                           // her tile now lit
+  lit = E.lightMap(g);
+  assert.equal(E.isHidden(g, lit, es), false);
+  assert.equal(E.isConcealedFromPlayer(g, lit, es), false);
+  // The player's own hidden Shade is never concealed from the player.
+  place(v, 1, 0); place(s, 8, 0);
+  lit = E.lightMap(g);
+  assert.equal(E.isHidden(g, lit, s), true);
+  assert.equal(E.isConcealedFromPlayer(g, lit, s), false);
+});
+
+test('P2/P3/P4 UI wiring (behaviour verified live in tools/ui-verify.mjs)', () => {
+  const main = readRepo('game/src/main.js');
+  assert.match(main, /No AP left — this hero cannot strike this turn/); // P2 footer
+  assert.match(main, /const canStrike = selected\.ap >= 1/);            // P2 gate
+  assert.ok(main.includes("if (!$('modal').hidden)"));                // P3 modal key guard
+  assert.match(main, /closeModal\(false\)/);                            // P3 Escape cancels
+  assert.ok((main.match(/isConcealedFromPlayer/g) || []).length >= 4);  // P4 draw/hover/click/card/ring
+  assert.ok(!main.includes('0.55 : 0.28'));                                    // P4 no ghost alpha left
+  assert.match(main, /undoing a move never restores the toggle/);       // P1 help wording
+  assert.match(main, /not drawn at all/);                               // P4 help wording
 });
 
 console.log(`\n${passed} tests passed`);
