@@ -7,8 +7,8 @@
 export const CLASSES = {
   vanguard: { name: 'Vanguard', side: 'player', hp: 12, move: 4, range: 1, base: 85, dmg: 4, light: 2, shape: 'shield', blurb: 'Melee wall. Adjacent allies take 1 less damage.' },
   ranger:   { name: 'Ranger',   side: 'player', hp: 8,  move: 4, range: 5, base: 75, dmg: 3, light: 2, shape: 'triangle', blurb: 'Long shot, needs line of sight. -5 per tile past 3.' },
-  keeper:   { name: 'Lantern Keeper', side: 'player', hp: 9, move: 4, range: 3, base: 70, dmg: 2, light: 3, shape: 'flame', blurb: 'Widest light (radius 3). Heals another ally for up to 4.' },
-  shade:    { name: 'Shade',    side: 'player', hp: 7,  move: 5, range: 1, base: 80, dmg: 3, light: 2, shape: 'diamond', blurb: 'Can snuff her lantern: hidden in darkness, backstab 6 (5 + 1 darkness).' },
+  keeper:   { name: 'Lantern Keeper', side: 'player', hp: 9, move: 4, range: 3, base: 70, dmg: 2, light: 3, shape: 'flame', blurb: 'Widest light (radius 3). Heals another ally up to 4 within 3 + line of sight.' },
+  shade:    { name: 'Shade',    side: 'player', hp: 7,  move: 5, range: 1, base: 80, dmg: 3, light: 2, shape: 'diamond', blurb: 'Snuffed = darkness: hidden on dark tiles, backstab 6 vs anyone, attacks against her -25.' },
   brute:    { name: 'Brute',    side: 'enemy',  hp: 11, move: 4, range: 1, base: 80, dmg: 4, light: 2, shape: 'square', blurb: 'Enemy melee. Presses your Keeper.' },
   slinger:  { name: 'Slinger',  side: 'enemy',  hp: 7,  move: 4, range: 5, base: 70, dmg: 3, light: 2, shape: 'pentagon', blurb: 'Enemy ranged. Loves cover and overwatch.' },
   eshade:   { name: 'Night Shade', side: 'enemy', hp: 7, move: 5, range: 1, base: 75, dmg: 3, light: 2, shape: 'diamond', blurb: 'Stalks in darkness. Always telegraphs before it strikes.' },
@@ -21,7 +21,7 @@ export const MISSIONS = [
   {
     id: 1, name: 'First Light', par: 5, turnLimit: 11, objective: 'capture', towersNeeded: 1,
     brief: 'Darkness hides. Light reveals. Take the tower.',
-    teach: ['Click a hero, then a highlighted tile to move.', 'Enemies in your light are easier to hit (+10). A snuffed Shade in darkness cannot be shot at all; melee against her is -25.', 'Stand on or beside the tower and press Capture. Win by the turn limit in the HUD.'],
+    teach: ['Click a hero, then a highlighted tile to move.', 'Enemies in your light are easier to hit (+10). A snuffed Shade counts as darkness even beside a lit lantern: she cannot be shot on a dark tile, attacks against her are -25, and her strike backstabs for 6 — then she is revealed, locked lit that turn.', 'Stand on or beside the tower and press Capture. Win by the turn limit in the HUD.'],
     map: [
       '..........',
       '.##....##.',
@@ -51,12 +51,12 @@ export const MISSIONS = [
       '............',
     ],
     players: [['vanguard', 1, 7], ['ranger', 1, 4], ['shade', 2, 8]],
-    enemies: [['brute', 6, 3, 9], ['slinger', 9, 4, 6], ['brute', 7, 5, 9]],
+    enemies: [['brute', 6, 3, 13], ['slinger', 9, 4, 8], ['brute', 7, 5, 13]],
   },
   {
     id: 3, name: 'Hold the Line', par: 5, turnLimit: 5, objective: 'hold', holdTurns: 5,
     brief: 'Keep the tower lit for 5 turns. Waves are coming.',
-    teach: ['The Keeper heals another ally for up to 4 (2-turn cooldown). Hunker doubles cover — it needs cover beside you.'],
+    teach: ['The Keeper heals another ally for up to 4 within 3 tiles and line of sight — walls block healing too (2-turn cooldown). Hunker doubles cover — it needs cover beside you.'],
     map: [
       '............',
       '...##....##.',
@@ -76,7 +76,7 @@ export const MISSIONS = [
   {
     id: 4, name: 'Dark Crossing', par: 8, turnLimit: 14, objective: 'evac', evacNeeded: 3,
     brief: 'Get 3 heroes to the exit. The Shade walks unseen.',
-    teach: ['Snuff the Shade lantern (L) and stay dark: ranged enemies cannot target her.'],
+    teach: ['Snuff the Shade lantern (L, once per turn) and stay on dark tiles: ranged enemies cannot target her there.'],
     map: [
       '............',
       '.##..##...EE',
@@ -108,7 +108,7 @@ export const MISSIONS = [
       '............',
     ],
     players: [['vanguard', 1, 7], ['ranger', 1, 4], ['keeper', 2, 8], ['shade', 1, 1]],
-    enemies: [['brute', 8, 3], ['slinger', 10, 4], ['brute', 8, 5], ['eshade', 10, 6]],
+    enemies: [['brute', 8, 3, 13], ['slinger', 10, 4, 8], ['brute', 8, 5, 13], ['eshade', 10, 6, 8]],
   },
   {
     id: 6, name: 'Lantern Line', par: 10, turnLimit: 20, objective: 'finale',
@@ -126,7 +126,7 @@ export const MISSIONS = [
       '............',
     ],
     players: [['vanguard', 1, 8], ['ranger', 1, 4], ['keeper', 2, 8], ['shade', 1, 0]],
-    enemies: [['brute', 7, 2, 8], ['slinger', 10, 4, 5], ['brute', 7, 6, 8], ['eshade', 8, 1, 5], ['eshade', 8, 7, 5]],
+    enemies: [['brute', 7, 2, 10], ['slinger', 10, 4, 6], ['brute', 7, 6, 10], ['eshade', 8, 1, 6], ['eshade', 8, 7, 6]],
   },
 ];
 
@@ -154,6 +154,7 @@ export function newGame(missionId, seed = 20261214) {
       overwatch: !!(m.overwatchStart && m.overwatchStart.includes(cls)), hunkered: false, telegraph: false, cooldown: 0,
       alive: true, evacuated: false, movedTiles: 0, undo: null, acted: false,
       snuffLocked: false, // revealed by a strike: cannot re-snuff until next own turn (F4)
+      lanternToggled: false, // N6: at most one lantern toggle per own turn
     };
   };
   return {
@@ -244,6 +245,15 @@ export function shieldedBy(g, def) {
 }
 const afterShield = (dmg, shielded) => (shielded && dmg > 1 ? dmg - 1 : dmg);
 
+// Darkness is a STATUS for Shades, not just a tile (N1-N3): a melee tile is
+// always lit by the opponent's adjacent lantern, so tile-light alone made
+// backstab / telegraph / -25 impossible against normal units. A snuffed
+// Shade strikes from darkness and is a darkness target wherever she stands;
+// a dark tile still counts for anyone. Hidden (untargetable at range) stays
+// narrower: snuffed AND on a dark tile (isHidden).
+export const strikesFromDarkness = (g, lit, u) => (isShade(u) && !u.lantern) || !isLit(lit, g, u.x, u.y);
+export const isDarknessTarget = (g, lit, u) => (isShade(u) && !u.lantern) || !isLit(lit, g, u.x, u.y);
+
 // The open forecast. Every modifier is a named line; the roll uses this sum.
 export function forecast(g, atk, def, opts = {}) {
   const lit = opts.lit || lightMap(g);
@@ -251,7 +261,7 @@ export function forecast(g, atk, def, opts = {}) {
   const d = dist(atk, def);
   const lines = [{ label: `${c.name} base`, val: c.base }];
   let crit = 10;
-  const fromDark = !isLit(lit, g, atk.x, atk.y);
+  const fromDark = strikesFromDarkness(g, lit, atk);
   const backstab = isShade(atk) && fromDark;
   let rawDmg = backstab ? 5 : c.dmg; // +1 from darkness below = backstab 6 total
   const shielded = shieldedBy(g, def);
@@ -260,7 +270,8 @@ export function forecast(g, atk, def, opts = {}) {
   if (d > c.range) return { ok: false, reason: 'Out of range', lines, hit: 0, crit, dmg: dmgOf(), critDmg: critDmgOf(), shielded, dist: d };
   if (d > 1 && !hasLoS(g, atk.x, atk.y, def.x, def.y)) return { ok: false, reason: 'No line of sight', lines, hit: 0, crit, dmg: dmgOf(), critDmg: critDmgOf(), shielded, dist: d };
   if (d > 1 && isHidden(g, lit, def)) return { ok: false, reason: 'Hidden in darkness', lines, hit: 0, crit, dmg: dmgOf(), critDmg: critDmgOf(), shielded, dist: d };
-  if (isLit(lit, g, def.x, def.y)) lines.push({ label: 'Target in light', val: 10 });
+  if (isShade(def) && !def.lantern) lines.push({ label: 'Snuffed Shade in darkness', val: -25 });
+  else if (isLit(lit, g, def.x, def.y)) lines.push({ label: 'Target in light', val: 10 });
   else lines.push({ label: 'Target in darkness', val: -25 });
   const cov = coverInfo(g, atk, def);
   if (cov.cover) {
@@ -329,10 +340,13 @@ export function resolveAttack(g, atk, def, opts = {}) {
     dmg = crit ? f.critDmg : f.dmg; // shield already inside the forecast (F2)
     def.hp -= dmg;
   }
-  const wasHidden = isHidden(g, lightMap(g), atk);
-  if (isShade(atk) && !atk.lantern && (f.fromDark || wasHidden)) {
-    atk.lantern = true; // revealed by the strike
-    atk.snuffLocked = true; // cannot re-snuff until its next turn (F4)
+  if (isShade(atk)) {
+    // N1: a snuffed Shade's strike always reveals her — backstab against a
+    // normal lit enemy included — and locks her lit for the rest of the
+    // turn (F4). A lit Shade who strikes is locked too, so she cannot
+    // hit-and-hide by snuffing right after the attack.
+    atk.lantern = true;
+    atk.snuffLocked = true;
   }
   atk.telegraph = false;
   log(g, `${CLASSES[atk.cls].name} -> ${CLASSES[def.cls].name}: ${f.hit}% roll ${roll} ${hit ? `HIT ${dmg}${crit ? ' CRIT' : ''}` : 'MISS'}`);
@@ -363,6 +377,7 @@ export function moveUnit(g, unit, path) {
     if (unit.movedTiles < 2) continue;
     for (const w of g.units) {
       if (!w.alive || w.evacuated || w.side === unit.side || !w.overwatch || !unit.alive) continue;
+      if (w.cls === 'eshade' && !w.telegraph) continue; // N2: no untelegraphed strike, overwatch included
       const lit = lightMap(g);
       if (!isLit(lit, g, unit.x, unit.y)) continue; // dark tile: no shot (yet)
       const f = forecast(g, w, unit, { overwatch: true, lit });
@@ -384,18 +399,21 @@ export function spendMove(g, unit, dest) {
   const reach = reachable(g, unit);
   const node = reach.get(dest.x + ',' + dest.y);
   if (!node || unit.ap < 1) return null;
-  unit.undo = { x: unit.x, y: unit.y, ap: unit.ap, lantern: unit.lantern, movedTiles: unit.movedTiles };
+  unit.undo = { x: unit.x, y: unit.y, ap: unit.ap, lantern: unit.lantern, lanternToggled: unit.lanternToggled, movedTiles: unit.movedTiles };
   unit.ap -= 1;
   const events = moveUnit(g, unit, node.path);
   if (events.some((e) => e.type === 'attack')) unit.undo = null; // no undo through fire
-  log(g, `${CLASSES[unit.cls].name} moves to ${dest.x + 1},${dest.y + 1}.`);
+  // N5: never claim a destination the unit did not reach alive.
+  if (unit.alive) log(g, `${CLASSES[unit.cls].name} moves to ${dest.x + 1},${dest.y + 1}.`);
+  else log(g, `${CLASSES[unit.cls].name} falls at ${unit.x + 1},${unit.y + 1} — never reaches ${dest.x + 1},${dest.y + 1}.`);
   checkEnd(g);
   return events;
 }
 export function undoMove(g, unit) {
   if (!unit.undo) return false;
   unit.x = unit.undo.x; unit.y = unit.undo.y; unit.ap = unit.undo.ap;
-  unit.lantern = unit.undo.lantern; unit.movedTiles = unit.undo.movedTiles;
+  unit.lantern = unit.undo.lantern; unit.lanternToggled = !!unit.undo.lanternToggled;
+  unit.movedTiles = unit.undo.movedTiles;
   unit.undo = null;
   log(g, `${CLASSES[unit.cls].name} steps back (undo).`);
   return true;
@@ -403,6 +421,10 @@ export function undoMove(g, unit) {
 // Attacking ends the unit, except the Shade who keeps her second AP.
 export function spendAttack(g, atk, def) {
   if (atk.ap < 1) return null;
+  // N2, every path: a Night Shade never strikes without a telegraph turn
+  // first — snuffed or lit, dark tile or beside a hero's lantern. The AI
+  // turns this into a telegraph event; any other caller is refused.
+  if (atk.cls === 'eshade' && !atk.telegraph) return { type: 'invalid', reason: 'Night Shade must telegraph first', atk, def };
   const ev = resolveAttack(g, atk, def);
   if (ev.type === 'invalid') return ev;
   atk.ap = isShade(atk) ? atk.ap - 1 : 0;
@@ -439,14 +461,24 @@ export function toggleLantern(g, unit) {
     log(g, `${CLASSES[unit.cls].name} is revealed — she cannot snuff her lantern again this turn.`);
     return false;
   }
+  // N6: one toggle per own turn. Lighting the lantern to help a forecast
+  // or reveal a Night Shade, then snuffing again before the enemy phase,
+  // is no longer free.
+  if (unit.lanternToggled) {
+    log(g, `${CLASSES[unit.cls].name} already toggled her lantern this turn.`);
+    return false;
+  }
   unit.lantern = !unit.lantern;
+  unit.lanternToggled = true;
   log(g, `${CLASSES[unit.cls].name} ${unit.lantern ? 'lights' : 'snuffs'} her lantern.`);
   return true;
 }
 export function heal(g, keeper, ally) {
   if (keeper.cls !== 'keeper' || keeper.ap < 1 || keeper.cooldown > 0) return null;
   if (ally === keeper) return null; // heals another ally, never herself (M4)
-  if (dist(keeper, ally) > 3 || ally.side !== keeper.side || !ally.alive || ally.evacuated || ally.hp >= ally.maxHp) return null;
+  // N4: walls block healing like they block light and sight.
+  if (dist(keeper, ally) > 3 || !hasLoS(g, keeper.x, keeper.y, ally.x, ally.y)
+    || ally.side !== keeper.side || !ally.alive || ally.evacuated || ally.hp >= ally.maxHp) return null;
   const amount = Math.min(4, ally.maxHp - ally.hp);
   ally.hp += amount; keeper.cooldown = 2; keeper.ap = 0; keeper.undo = null; keeper.acted = true;
   log(g, `Keeper heals ${CLASSES[ally.cls].name} +${amount}.`);
@@ -536,9 +568,8 @@ function tileScore(g, unit, pos, lit) {
 }
 
 // One unit's full activation for AI (enemy) or bot (player). Returns events.
-// Enemy Shades never strike from darkness without a telegraph turn first:
-// the decision is made from the tile they END their move on (F3), so
-// starting in light and slipping into darkness still telegraphs.
+// Night Shades never strike without a telegraph turn first (N2) — whatever
+// tile they end their move on, snuffed or lit, beside a hero or in darkness.
 export function aiActivate(g, unit) {
   const wasTelegraph = unit.telegraph;
   const events = aiActivateInner(g, unit);
@@ -554,9 +585,11 @@ function aiActivateInner(g, unit) {
   if (!unit.alive || unit.evacuated || g.over) return events;
   unit.ap = 2; unit.hunkered = false; unit.overwatch = false; unit.movedTiles = 0;
   unit.snuffLocked = false; // new own turn: may snuff again (F4)
-  // A Night Shade revealed last turn snuffs again now that the lock has
-  // cleared — the player had a full turn to shoot her while lit.
-  if (unit.cls === 'eshade' && unit.lantern) toggleLantern(g, unit);
+  unit.lanternToggled = false; // new own turn: one fresh toggle (N6)
+  // A Shade revealed last turn snuffs again now that the lock has cleared
+  // — the other side had a full turn to shoot her while lit. (Bot Shade
+  // included: the sim must play the stealth loop a human would.)
+  if (isShade(unit) && unit.lantern) toggleLantern(g, unit);
   if (unit.cooldown > 0) unit.cooldown--;
   // Known foes only (M6): a hidden Shade is unknown unless already adjacent.
   const lit0 = lightMap(g);
@@ -566,7 +599,8 @@ function aiActivateInner(g, unit) {
 
   // Keeper heals a badly hurt ally first (never herself, M4).
   if (unit.cls === 'keeper' && unit.cooldown === 0) {
-    const hurt = allies().filter((a) => a !== unit && a.hp <= a.maxHp - 3 && dist(unit, a) <= 3)
+    const hurt = allies().filter((a) => a !== unit && a.hp <= a.maxHp - 3 && dist(unit, a) <= 3
+      && hasLoS(g, unit.x, unit.y, a.x, a.y)) // N4: no healing through walls
       .sort((a, b) => a.hp - b.hp)[0];
     if (hurt) { const ev = heal(g, unit, hurt); if (ev) events.push(ev); return events; }
   }
@@ -621,12 +655,13 @@ function aiActivateInner(g, unit) {
   if (unit.side === 'player' && tileAt(g, unit.x, unit.y) === 'E' && unit.ap >= 1 && evacuate(g, unit)) return events;
   if (wantsTower && unit.ap >= 1 && (unit.side === 'player' || !hasShot()) && captureTower(g, unit)) { events.push({ type: 'capture', unit }); return events; }
 
-  // F3: decide from the END of the move. If a Night Shade would strike
-  // from a dark tile (wherever it started the activation) and has not
-  // telegraphed yet, it telegraphs instead of striking — no exceptions.
+  // N2: decide from the END of the move. A Night Shade that would strike
+  // ANYONE — hero with a lit lantern beside her included — telegraphs
+  // instead unless she already telegraphed last turn. No exceptions;
+  // spendAttack refuses an untelegraphed Night Shade strike as a backstop.
   if (unit.cls === 'eshade' && !unit.telegraph && best.foe && best.foe.alive && unit.ap >= 1) {
     const f = forecast(g, unit, best.foe, { lit });
-    if (f.ok && f.fromDark) {
+    if (f.ok) {
       unit.telegraph = true; unit.ap = 0;
       log(g, 'A Night Shade is about to strike from the dark!');
       events.push({ type: 'telegraph', unit });
@@ -735,7 +770,7 @@ function spawnWaveUnit(g, [cls, x, y, hp]) {
     id: uid++, cls, side: 'enemy', x: spot.x, y: spot.y,
     hp: hp ?? c.hp, maxHp: hp ?? c.hp, ap: 2, lantern: cls !== 'eshade',
     overwatch: false, hunkered: false, telegraph: false, cooldown: 0,
-    alive: true, evacuated: false, movedTiles: 0, undo: null, acted: false, snuffLocked: false,
+    alive: true, evacuated: false, movedTiles: 0, undo: null, acted: false, snuffLocked: false, lanternToggled: false,
   });
   log(g, spot.d === 0
     ? `A ${c.name} emerges from the dark!`
@@ -771,6 +806,7 @@ export function startPlayerTurn(g) {
     if (u.side !== 'player') continue;
     u.ap = 2; u.hunkered = false; u.overwatch = false; u.movedTiles = 0; u.undo = null; u.acted = false;
     u.snuffLocked = false; // new turn: a revealed Shade may snuff again (F4)
+    u.lanternToggled = false; // new turn: one fresh lantern toggle (N6)
     if (u.cooldown > 0) u.cooldown--;
   }
   checkEnd(g);

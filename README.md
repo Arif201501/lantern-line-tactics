@@ -7,12 +7,15 @@
 LANTERN LINE — turn-based tactics where **lantern light is territory**. Every
 tile is binary lit or dark, computed from lantern radius with walls blocking
 sight. A target in light is +10 to hit, and overwatch guards lit crossings.
-Darkness is narrower than it sounds — every non-Shade carries a lit lantern,
-so the only dark target is a snuffed Shade: ranged fire cannot target her at
-all, melee against her is −25, and she backstabs for 6 (5 + 1 darkness)
-before her lantern flares, locked lit for the rest of the turn. Capture
-lantern towers to move the light itself across the map — enemies retake
-them, too.
+Darkness is a status for Shades, not just a tile — a melee tile is always
+lit by the opponent's adjacent lantern, so a snuffed Shade counts as
+darkness wherever she stands: attacks against her are −25 (melee included),
+on a dark tile ranged fire cannot target her at all, and her strike
+backstabs for 6 (5 + 1 darkness) against anyone before her lantern flares,
+locked lit for the rest of the turn. The lantern toggles once per turn, so
+lighting it to help a forecast means staying lit through the enemy phase.
+Capture lantern towers to move the light itself across the map — enemies
+retake them, too.
 
 Contents: 4 hero classes (Vanguard shield, Ranger, Lantern Keeper heal +
 radius-3 light, stealth Shade) vs 3 enemy archetypes (Brute, Slinger,
@@ -23,7 +26,7 @@ darkness strike +15/+1, overwatch −15, Vanguard shield −1 damage, hunker
 doubling cover, clamp 5–95) with the roll logged · overwatch that triggers
 per tile once a mover has covered 2+ tiles this turn, split moves included ·
 enemy AI playing by the same rules, blind to a hidden Shade, Night Shades
-always telegraphing before any strike from darkness · 6 missions (tutorial
+always telegraphing one turn before any strike at all · 6 missions (tutorial
 capture, two towers, hold the line through the fifth enemy phase,
 dark-crossing evacuation, snuffed bell, finale), each with a dawn turn
 deadline shown in the HUD, 1–3 stars, localStorage progress and a fresh

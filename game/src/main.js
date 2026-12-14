@@ -336,7 +336,7 @@ function renderUnitCard() {
   if (!u) { $('unitCard').innerHTML = '<h2>Select a hero</h2><div class="blurb">Gold shapes are yours. Pink shapes are the dark. Lit tiles are warm; dark tiles hide Shades.</div>'; return; }
   const c = E.CLASSES[u.cls], lit = E.lightMap(g);
   const state = [
-    E.isLit(lit, g, u.x, u.y) ? '☀ in light' : '🌑 in darkness',
+    E.isShade(u) && !u.lantern ? '🌑 snuffed (counts as darkness)' : E.isLit(lit, g, u.x, u.y) ? '☀ in light' : '🌑 in darkness',
     E.isHidden(g, lit, u) ? 'hidden' : '',
     u.overwatch ? '👁 overwatch' : '', u.hunkered ? '🛡 hunkered' : '',
     u.telegraph ? '⚠ about to strike' : '',
@@ -384,17 +384,19 @@ function renderActions() {
     coverNear ? 'Cover doubled until your next turn' : 'Hunker needs cover beside you');
   if (E.isShade(u)) mk(u.lantern ? '🌑 Snuff lantern (L)' : '🏮 Light lantern (L)',
     () => act(() => { if (E.toggleLantern(g, u)) { sfx.lantern(); burst(u.x, u.y, '#ffcf6e', 10); } }),
-    !(u.lantern && u.snuffLocked),
-    u.lantern && u.snuffLocked ? 'Revealed by her strike — cannot re-snuff this turn' : 'Free. Dark + snuffed = hidden, backstab 6');
+    !(u.lantern && u.snuffLocked) && !u.lanternToggled,
+    u.lantern && u.snuffLocked ? 'Revealed by her strike — cannot re-snuff this turn'
+      : u.lanternToggled ? 'Lantern already toggled this turn (once per turn)'
+      : 'Once per turn. Snuffed = darkness: backstab 6, attacks against her -25, hidden on dark tiles');
   const tower = g.towers.find((t) => E.dist(u, t) <= 1 && t.owner !== 'player');
   if (tower) mk('🏮 Capture tower', () => act(() => { if (E.captureTower(g, u)) { sfx.lantern(); burst(tower.x, tower.y, '#ffcf6e', 26); banner('TOWER LIT!'); } }), u.ap >= 1);
   if (E.tileAt(g, u.x, u.y) === 'E') mk('➜ Evacuate', () => act(() => E.evacuate(g, u)), u.ap >= 1);
   if (u.cls === 'keeper') {
-    const hurt = g.units.filter((a) => a !== u && a.side === 'player' && a.alive && !a.evacuated && a.hp < a.maxHp && E.dist(u, a) <= 3)
+    const hurt = g.units.filter((a) => a !== u && a.side === 'player' && a.alive && !a.evacuated && a.hp < a.maxHp && E.dist(u, a) <= 3 && E.hasLoS(g, u.x, u.y, a.x, a.y))
       .sort((a, b) => a.hp - b.hp)[0];
     const amount = hurt ? Math.min(4, hurt.maxHp - hurt.hp) : 0;
     mk(hurt ? `✚ Heal ${E.CLASSES[hurt.cls].name} +${amount}` : '✚ Heal (no ally in reach)', () => act(() => { const ev = E.heal(g, u, hurt); if (ev) { sfx.heal(); floater(hurt.x, hurt.y, `+${-ev.dmg}`, '#4dd8c2'); burst(hurt.x, hurt.y, '#4dd8c2', 14); } }),
-      u.ap >= 1 && u.cooldown === 0 && !!hurt, u.cooldown ? `Cooldown ${u.cooldown}` : 'Heal another ally within 3 for up to 4');
+      u.ap >= 1 && u.cooldown === 0 && !!hurt, u.cooldown ? `Cooldown ${u.cooldown}` : 'Heal another ally within 3 and line of sight for up to 4 (walls block healing)');
   }
   mk('↩ Undo move (U)', () => act(() => E.undoMove(g, u)), !!u.undo);
   mk('⏭ Next hero (Tab)', () => cycleHero());
@@ -570,7 +572,7 @@ document.addEventListener('keydown', async (ev) => {
     const deny = (msg) => { floater(selected.x, selected.y, msg, '#ff8a8a'); sfx.miss(); };
     if (k === 'o' || k === 'O') act(() => { if (!E.setOverwatch(g, selected)) deny(E.CLASSES[selected.cls].range <= 1 ? 'Melee: no overwatch' : 'Cannot overwatch'); });
     if (k === 'h' || k === 'H') act(() => { if (!E.setHunker(g, selected)) deny('Hunker needs cover'); });
-    if (k === 'l' || k === 'L') act(() => { if (E.toggleLantern(g, selected)) sfx.lantern(); else deny('Revealed: locked this turn'); });
+    if (k === 'l' || k === 'L') act(() => { if (E.toggleLantern(g, selected)) sfx.lantern(); else deny('Lantern locked this turn'); });
     if (k === 'u' || k === 'U') act(() => { if (!E.undoMove(g, selected)) deny('Nothing to undo'); });
     if (k === 'Escape') { selected = null; armed = null; refresh(); }
   }
@@ -589,7 +591,7 @@ function showMenu() {
   canvas.width = 960; canvas.height = 720;
   $('missionInfo').textContent = 'Turn-based tactics of light & darkness';
   $('objective').textContent = '🏮 Light is territory. Darkness is a weapon.';
-  $('unitCard').innerHTML = '<h2>How it works</h2><div class="blurb">Every lantern lights a binary circle of tiles. A target in light is +10 to hit and overwatch guards lit crossings. A snuffed Shade in darkness cannot be shot at all (melee against her is -25) — until she backstabs for 6 and her lantern flares, locked lit for the rest of the turn. Every hit chance and damage number is shown, line by line, before you commit.</div>';
+  $('unitCard').innerHTML = '<h2>How it works</h2><div class="blurb">Every lantern lights a binary circle of tiles. A target in light is +10 to hit and overwatch guards lit crossings. A snuffed Shade counts as darkness wherever she stands — even beside a lit lantern: attacks against her are -25, on a dark tile she cannot be shot at all, and her strike backstabs for 6, then her lantern flares, locked lit for the rest of the turn. Night Shades always telegraph ⚠ before they strike. Every hit chance and damage number is shown, line by line, before you commit.</div>';
   $('actions').innerHTML = ''; $('forecast').hidden = true;
   $('log').innerHTML = '<div>Pick a mission. Progress and stars save locally.</div>';
   $('btnEnd').disabled = true;
@@ -661,10 +663,10 @@ const HELP = `<h2>How to play LANTERN LINE</h2>
 <p><b>Light is territory.</b> Each hero carries a lantern (Keeper radius 3, others 2; towers 3). Tiles are binary: lit (warm) or dark (blue). Walls block light and sight.</p>
 <ul>
 <li><b>2 AP</b> per hero: move + act, or move twice. Attacking ends the hero — except the Shade. Undo a move before acting.</li>
-<li><b>Open forecast:</b> hover (or tap once on touch) an enemy to see every modifier before committing. Base 70–85, target in light +10, low cover −20, high cover −40, flank removes cover (+25 crit), long range −5/tile past 3, striking from darkness +15 and +1 damage, overwatch −15, Vanguard shield −1 damage. Clamped 5–95. The roll is logged. The −25 darkness line is real but narrow: every non-Shade carries a lit lantern, so only a snuffed Shade in darkness is a dark target — ranged fire cannot target her at all, and melee against her takes the −25.</li>
-<li><b>Shade:</b> snuff her lantern (L). Dark + snuffed = ranged enemies cannot target her. Backstab from darkness: 6 damage (5 + 1 darkness), then her lantern flares and cannot be re-snuffed until her next turn.</li>
-<li><b>Overwatch (O, ranged heroes)</b> fires the moment an enemy has moved 2+ tiles this turn — split moves count too — and steps through a lit tile you can shoot, even if it ends in darkness. <b>Hunker (H)</b> doubles cover and needs cover beside you. <b>Keeper</b> heals another ally for up to 4. <b>Vanguard</b> shields adjacent allies (−1 damage, shown in the forecast).</li>
-<li><b>Night Shades</b> stalk in darkness but always show ⚠ one turn before striking. Light them up or move away.</li>
+<li><b>Open forecast:</b> hover (or tap once on touch) an enemy to see every modifier before committing. Base 70–85, target in light +10, low cover −20, high cover −40, flank removes cover (+25 crit), long range −5/tile past 3, striking from darkness +15 and +1 damage, overwatch −15, Vanguard shield −1 damage. Clamped 5–95. The roll is logged. Darkness is a status for Shades: a snuffed Shade counts as darkness wherever she stands — even beside your lit lantern, where her tile looks lit — so attacks against her take −25, and on a dark tile ranged fire cannot target her at all.</li>
+<li><b>Shade:</b> snuff her lantern (L, once per turn). Snuffed + dark tile = ranged enemies cannot target her. Snuffed anywhere, her strike is a backstab: 6 damage (5 + 1 darkness) against anyone, then her lantern flares and cannot be re-snuffed until her next turn.</li>
+<li><b>Overwatch (O, ranged heroes)</b> fires the moment an enemy has moved 2+ tiles this turn — split moves count too — and steps through a lit tile you can shoot, even if it ends in darkness. <b>Hunker (H)</b> doubles cover and needs cover beside you. <b>Keeper</b> heals another ally for up to 4 within 3 tiles and line of sight — walls block healing. <b>Vanguard</b> shields adjacent allies (−1 damage, shown in the forecast).</li>
+<li><b>Night Shades</b> always show ⚠ one turn before striking — snuffed or lit, in darkness or beside your lantern. Move the target away, block her, or kill her while she telegraphs.</li>
 <li>Every mission has a dawn deadline, shown in the HUD and objective (Hold: keep the tower lit through the enemy phase of turn 5). Stars: finish, no hero fallen, beat par (Hold: tower never lost). Progress saves in your browser; every attempt rolls a fresh seed.</li>
 </ul>`;
 

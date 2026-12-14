@@ -262,8 +262,11 @@ test('F1/F7/F8/F9/F10 UI regressions are wired (verified live in Playwright)', (
 test('M1 backstab is 6 everywhere; M8 darkness wording is honest', () => {
   assert.match(E.CLASSES.shade.blurb, /backstab 6/);
   assert.match(readRepo('README.md'), /backstabs for 6/);
-  assert.match(readRepo('README.md'), /only dark target is a snuffed Shade/);
-  assert.match(readRepo('game/src/main.js'), /Backstab from darkness: 6 damage/);
+  // N1-N3 wording: darkness is the snuffed status, not the melee tile.
+  assert.match(readRepo('README.md'), /counts as\s+darkness wherever she stands/);
+  assert.match(readRepo('README.md'), /attacks against her are −25/);
+  assert.match(readRepo('game/src/main.js'), /Darkness is a status for Shades/);
+  assert.match(readRepo('game/src/main.js'), /her strike is a backstab: 6 damage/);
 });
 
 test('M2 hold is decided after enemy phase 5, stars are honest', () => {
@@ -327,6 +330,7 @@ test('M5 fresh seed per start unless pinned; M7 undo/hunker/overwatch guards', (
   assert.equal(s.lantern, true);
   assert.equal(E.undoMove(g, s), true);
   assert.equal(s.lantern, false);           // undo restores the lantern too
+  assert.equal(s.lanternToggled, false);    // ...and the once-per-turn allowance (N6)
   assert.equal(s.movedTiles, 0);
   const v = unit(g, 'vanguard'); place(v, 0, 0); v.ap = 2;
   assert.equal(E.setHunker(g, v), false);   // open ground: no cover to double
@@ -366,5 +370,153 @@ test('all mission start and wave tiles are legal', () => {
   }
 });
 
+
+// ---- QC v2 regression tests: N1-N6, normal lanterns LIT (no clearBoard) ----
+// The v2 root cause: stealth tests used lantern=false for non-Shades, a
+// state the real game never reaches. These keep every normal lantern on.
+const parkOthers = (g, keep) => { for (const u of g.units) if (!keep.includes(u)) place(u, 0, 8); };
+
+test('N1 snuffed Shade backstabs a normal lit enemy for 6, reveals + locks', () => {
+  const g = fresh(); // mission 6; non-Shade lanterns stay ON as spawned
+  const s = unit(g, 'shade'), b = unit(g, 'brute');
+  parkOthers(g, [s, b]);
+  place(s, 0, 0); place(b, 5, 0);
+  assert.equal(b.lantern, true);
+  assert.equal(E.isHidden(g, E.lightMap(g), s), true); // infiltrating, dark tile
+  s.ap = 2;
+  E.spendMove(g, s, { x: 4, y: 0 });                   // now beside the Brute
+  assert.equal(E.isLit(E.lightMap(g), g, s.x, s.y), true); // her tile IS lit by his lantern
+  const f = E.forecast(g, s, b);                       // panel must promise the backstab
+  assert.equal(f.backstab, true);
+  assert.equal(f.fromDark, true);
+  assert.equal(f.dmg, 6);
+  assert.equal(f.hit, 95);                             // 80 + 10 light + 15 darkness, clamped
+  assert.ok(f.lines.some((l) => l.label === 'Strike from darkness' && l.val === 15));
+  const rolls = [0.5, 0.99]; g.rng = () => rolls.shift(); // hit, no crit
+  const hp = b.hp;
+  const ev = E.spendAttack(g, s, b);
+  assert.equal(ev.dmg, 6);
+  assert.equal(b.hp, hp - 6);
+  assert.equal(s.lantern, true);                       // revealed by the strike
+  assert.equal(s.snuffLocked, true);                   // locked lit this turn
+  assert.equal(E.toggleLantern(g, s), false);
+  assert.equal(s.lantern, true);
+});
+
+test('N2 Night Shade telegraphs before striking a lit hero, every path', () => {
+  for (let seed = 1; seed <= 30; seed++) {
+    const g = E.newGame(6, seed);
+    const es = unit(g, 'eshade'), v = unit(g, 'vanguard');
+    parkOthers(g, [es, v]);
+    place(v, 5, 0); place(es, 9, 0);                   // hidden, infiltrates beside the hero
+    assert.equal(v.lantern, true);
+    assert.equal(E.isHidden(g, E.lightMap(g), es), true);
+    const hp = v.hp;
+    const events = E.aiActivate(g, es);
+    assert.equal(v.hp, hp, `seed ${seed}: untelegraphed strike`);
+    assert.ok(!events.some((e) => e.type === 'attack'), `seed ${seed}`);
+    assert.equal(es.telegraph, true, `seed ${seed}: must telegraph`);
+  }
+  // After the warning turn she may strike — backstab 6, reveal + lock.
+  const g = fresh();
+  const es = unit(g, 'eshade'), v = unit(g, 'vanguard');
+  parkOthers(g, [es, v]);
+  place(v, 5, 0); place(es, 9, 0);
+  E.aiActivate(g, es);
+  assert.equal(es.telegraph, true);
+  g.rng = () => 0.5; // planning noise + roll 51 (hit) + no crit, deterministically
+  const events = E.aiActivate(g, es);
+  const atk = events.find((e) => e.type === 'attack' && e.atk === es);
+  assert.ok(atk, 'telegraphed strike happens');
+  assert.equal(atk.forecast.dmg, 6);
+  assert.equal(v.hp, v.maxHp - 6);
+  assert.equal(es.lantern, true);
+  assert.equal(es.snuffLocked, true);
+  // Direct path is refused too, lit or snuffed.
+  const g2 = fresh();
+  const es2 = unit(g2, 'eshade'), v2 = unit(g2, 'vanguard');
+  parkOthers(g2, [es2, v2]);
+  place(es2, 4, 0); place(v2, 5, 0); es2.ap = 2;
+  assert.equal(E.spendAttack(g2, es2, v2).type, 'invalid');
+  es2.lantern = true;
+  assert.equal(E.spendAttack(g2, es2, v2).type, 'invalid');
+  assert.equal(v2.hp, v2.maxHp);
+  // A lit Night Shade re-snuffs on activation and still telegraphs first.
+  const g3 = fresh();
+  const es3 = unit(g3, 'eshade'), v3 = unit(g3, 'vanguard');
+  parkOthers(g3, [es3, v3]);
+  place(es3, 4, 0); place(v3, 5, 0); es3.lantern = true;
+  const ev3 = E.aiActivate(g3, es3);
+  assert.equal(v3.hp, v3.maxHp);
+  assert.equal(es3.telegraph, true);
+  assert.ok(ev3.some((e) => e.type === 'telegraph'));
+});
+
+test('N3 melee (and any attack) vs a snuffed Shade is -25, never +10', () => {
+  const g = fresh();
+  const s = unit(g, 'shade'), b = unit(g, 'brute'), sl = unit(g, 'slinger'), v = unit(g, 'vanguard');
+  parkOthers(g, [s, b, sl, v]);
+  place(s, 4, 0); place(b, 5, 0); place(sl, 1, 0); place(v, 0, 0);
+  assert.equal(b.lantern, true);
+  assert.equal(E.isLit(E.lightMap(g), g, s.x, s.y), true); // lit tile, dark status
+  const f = E.forecast(g, b, s);
+  assert.ok(f.lines.some((l) => l.val === -25 && /Snuffed Shade/.test(l.label)));
+  assert.ok(!f.lines.some((l) => l.label === 'Target in light'));
+  assert.equal(f.hit, 55);                                 // 80 - 25
+  const fr = E.forecast(g, sl, s);                         // ranged, targetable on lit tile
+  assert.equal(fr.ok, true);
+  assert.ok(fr.lines.some((l) => l.val === -25));
+  assert.ok(!fr.lines.some((l) => l.label === 'Target in light'));
+  // Lit Shade is a normal lit target again.
+  s.lantern = true;
+  const fl = E.forecast(g, b, s);
+  assert.ok(fl.lines.some((l) => l.label === 'Target in light' && l.val === 10));
+  assert.equal(fl.hit, 90);
+});
+
+test('N4 Keeper heal needs line of sight; walls block it', () => {
+  const g = fresh(); // mission 6: wall at (4,2)
+  const k = unit(g, 'keeper'), r = unit(g, 'ranger');
+  parkOthers(g, [k, r]);
+  place(k, 3, 2); place(r, 5, 2); r.hp = r.maxHp - 4; k.ap = 2; k.cooldown = 0;
+  assert.equal(E.hasLoS(g, k.x, k.y, r.x, r.y), false);
+  assert.equal(E.heal(g, k, r), null);                     // no healing through the wall
+  assert.equal(r.hp, r.maxHp - 4);
+  assert.equal(k.ap, 2);                                   // refused heal spends nothing
+  place(r, 3, 3);                                          // same distance class, clear sight
+  const ev = E.heal(g, k, r);
+  assert.ok(ev && -ev.dmg === 4);
+  assert.equal(r.hp, r.maxHp);
+});
+
+test('N5 move log is honest when overwatch kills the mover mid-path', () => {
+  const g = fresh();
+  const r = unit(g, 'ranger'), b = unit(g, 'brute');
+  parkOthers(g, [r, b]);
+  place(r, 2, 0); place(b, 6, 0); b.hp = 1; b.ap = 2; b.movedTiles = 0;
+  assert.equal(E.setOverwatch(g, r), true);
+  const rolls = [0.1, 0.99]; g.rng = () => rolls.shift();  // overwatch hits, no crit
+  E.spendMove(g, b, { x: 3, y: 0 });                       // dies at (4,0), short of (3,0)
+  assert.equal(b.alive, false);
+  assert.deepEqual([b.x, b.y], [4, 0]);
+  assert.ok(!g.log.some((l) => l === 'Brute moves to 4,1.'), 'log must not claim the destination');
+  assert.ok(g.log.some((l) => /Brute falls at 5,1 — never reaches 4,1/.test(l)));
+});
+
+test('N6 lantern toggle is once per turn, reveal lock still holds', () => {
+  const g = fresh();
+  const s = unit(g, 'shade');
+  parkOthers(g, [s]);
+  place(s, 0, 0); s.ap = 2;
+  assert.equal(s.lantern, false);
+  assert.equal(E.toggleLantern(g, s), true);               // light it (help a forecast)
+  for (let i = 0; i < 9; i++) assert.equal(E.toggleLantern(g, s), false);
+  assert.equal(s.lantern, true);                           // cannot snuff again before enemy phase
+  assert.equal(s.ap, 2);                                   // toggle itself is free, just once
+  E.startPlayerTurn(g);                                    // next turn: fresh allowance
+  assert.equal(E.toggleLantern(g, s), true);
+  assert.equal(s.lantern, false);
+  assert.equal(E.toggleLantern(g, s), false);
+});
 
 console.log(`\n${passed} tests passed`);
